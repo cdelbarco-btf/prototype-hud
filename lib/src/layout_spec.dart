@@ -1,5 +1,6 @@
 import 'package:aura_ds/aura_ds.dart';
 import 'package:flutter/widgets.dart';
+import 'ds/hud_tokens.dart';
 
 /// Which side of the stage the control rail sits on.
 enum RailSide {
@@ -71,14 +72,14 @@ class LayoutSpec {
   /// today, so an unmodified run is the current baseline to compare against.
   const LayoutSpec({
     this.showHeader = true,
-    this.headerPadH = AuraSpacing.space24,
-    this.headerPadV = AuraSpacing.space16,
+    this.headerPadH = HudSpace.s24,
+    this.headerPadV = HudSpace.s16,
     this.showRail = true,
     this.railSide = RailSide.left,
     this.railWidth = 320,
-    this.railPad = AuraSpacing.space24,
-    this.stagePadH = AuraSpacing.space24,
-    this.stagePadV = AuraSpacing.space20,
+    this.railPad = HudSpace.s24,
+    this.stagePadH = HudSpace.s24,
+    this.stagePadV = HudSpace.s20,
     this.stageFit = StageFit.contain,
     this.background = StageBackground.sunken,
   });
@@ -98,10 +99,11 @@ class LayoutSpec {
   /// Which side the rail sits on.
   final RailSide railSide;
 
-  /// Rail width, icon strip included: 48 of strip, 272 of panel.
+  /// Unused since the sidebar and its panel took fixed HUD sizes; kept so
+  /// saved specs and links still parse.
   final double railWidth;
 
-  /// Padding inside the rail.
+  /// Unused, like [railWidth].
   final double railPad;
 
   /// Stage horizontal padding, i.e. the gutter around the phone.

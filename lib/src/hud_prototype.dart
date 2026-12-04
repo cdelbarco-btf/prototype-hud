@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 
-import 'package:aura_ds/aura_ds.dart';
 import 'package:flutter/widgets.dart';
 
+import 'hud_content.dart';
 import 'hud_motion.dart';
+import 'ds/hud_tokens.dart';
 
 /// What the phone is showing: a view, the flow it belongs to, and the state
 /// it is in. The rail changes it; the stage reads it.
@@ -82,12 +83,41 @@ class HudPrototype extends ChangeNotifier {
     notifyListeners();
   }
 
+  int _fires = 0;
+
+  /// The last event fired from the rail's Events, with a serial so the same
+  /// event fired twice is heard twice. Listening to it does not rebuild the
+  /// shell: the screen on the phone plays it.
+  final ValueNotifier<HudFired?> fired = ValueNotifier(null);
+
+  /// Fires [action] into the screen on the phone.
+  void fire(HudAction action) => fired.value = HudFired(action, ++_fires);
+
+  @override
+  void dispose() {
+    fired.dispose();
+    super.dispose();
+  }
+
   /// Puts the current view in [state].
   void setState(String state) {
     _state = state;
     _run++;
     notifyListeners();
   }
+}
+
+/// An event fired from the rail, and its serial.
+@immutable
+class HudFired {
+  /// Creates the record.
+  const HudFired(this.action, this.serial);
+
+  /// The event.
+  final HudAction action;
+
+  /// Goes up with every event fired.
+  final int serial;
 }
 
 /// A flow, in the order the member meets it.
@@ -168,8 +198,8 @@ class HudPhoneSwap extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
-    duration: AuraMotion.durationXxSlow,
-    reverseDuration: AuraMotion.durationXSlow,
+    duration: HudDuration.swap,
+    reverseDuration: HudDuration.travel,
     layoutBuilder: (current, previous) =>
         Stack(alignment: Alignment.center, children: [...previous, ?current]),
     transitionBuilder: (child, animation) {

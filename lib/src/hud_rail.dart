@@ -3,7 +3,12 @@ import 'package:aura_ds/foundation/base/typography.dart'
     show AuraBaseTextStyles;
 import 'package:flutter/material.dart';
 
+import 'ds/hud_glass.dart';
+import 'ds/hud_tokens.dart';
+import 'ds/hud_chip.dart';
 import 'hud_content.dart';
+import 'hud_devices.dart';
+import 'hud_sidebar.dart';
 import 'hud_controls.dart';
 import 'hud_inspector.dart';
 import 'hud_motion.dart';
@@ -37,13 +42,58 @@ class HudRail extends StatefulWidget {
   const HudRail({
     required this.content,
     required this.layoutControls,
+    this.open = true,
+    this.onOpenChanged,
+    this.mode = HudSidebarMode.full,
+    this.onModeChanged,
+    this.device = HudDevice.pro,
+    this.onDevice,
+    this.mirrored = false,
+    this.restoreMode = HudSidebarMode.full,
+    this.landing = false,
+    this.onLandingChanged,
     super.key,
   });
+
+  /// Whether Summary's landing page has the stage. Summary has no panel of
+  /// its own: it is the landing.
+  final bool landing;
+
+  /// Called to show the landing (Summary tapped) or leave it (Summary
+  /// tapped again, or another category).
+  final ValueChanged<bool>? onLandingChanged;
+
+  /// The mode the hidden sidebar's floating button brings back.
+  final HudSidebarMode restoreMode;
 
   /// What the prototype puts in the HUD.
   final HudContent content;
 
-  /// The page-layout controls, shown under the Layout category.
+  /// Whether the open category's panel is showing beside the sidebar.
+  final bool open;
+
+  /// Called to close the panel (the open category tapped again) or open it
+  /// (a category tapped while it is closed).
+  final ValueChanged<bool>? onOpenChanged;
+
+  /// How much of the sidebar shows: names and icons, icons, or only its
+  /// floating button.
+  final HudSidebarMode mode;
+
+  /// Called when the sidebar asks for another mode (its collapse control,
+  /// Hide, or the floating button).
+  final ValueChanged<HudSidebarMode>? onModeChanged;
+
+  /// The phone on the stage, picked at the sidebar's foot.
+  final HudDevice device;
+
+  /// Called with the phone picked.
+  final ValueChanged<HudDevice>? onDevice;
+
+  /// Whether the sidebar sits on the right, its panel opening to its left.
+  final bool mirrored;
+
+  /// The page-layout controls, shown under Settings.
   final Widget layoutControls;
 
   @override
@@ -51,33 +101,50 @@ class HudRail extends StatefulWidget {
 }
 
 enum _Category {
-  summary('Summary'),
-  journey('Navigator'),
-  layout('Layout');
+  summary('Summary', Icons.info_outline_rounded),
+  wireframes('Wireframes', Icons.space_dashboard_outlined),
+  journey('Prototype', Icons.touch_app_outlined),
+  events('Events', Icons.bolt_rounded),
+  layout('Settings', Icons.tune_rounded);
 
-  const _Category(this.label);
+  const _Category(this.label, this.icon);
 
-  /// The default name. The Navigator can be renamed per prototype; read the
-  /// name shown with [labelIn].
+  /// The default name. Prototype can be renamed per prototype
+  /// ([HudContent.journeyLabel]); read the name shown with [labelIn].
   final String label;
 
-  /// The name shown for this category in [content]'s HUD.
-  String labelIn(HudContent content) =>
-      this == journey ? content.journeyLabel : label;
+  /// The glyph in the sidebar.
+  final IconData icon;
 
-  IconData get icon => switch (this) {
-    summary => AuraIcons.info,
-    journey => AuraIcons.missions,
-    layout => AuraIcons.settings,
-  };
+  /// The name shown for this category in [content]'s HUD. A prototype that
+  /// kept the old default (*Navigator*) shows *Prototype*.
+  String labelIn(HudContent content) =>
+      this == journey && content.journeyLabel != 'Navigator'
+      ? content.journeyLabel
+      : label;
 }
 
 class _HudRailState extends State<HudRail> {
-  _Category _category = _Category.summary;
+  /// Summary while the landing is up; otherwise Prototype, so a link that
+  /// names a view opens with the phone and its steps.
+  late _Category _category = widget.landing ? _Category.summary : _home;
+
+  @override
+  void didUpdateWidget(HudRail old) {
+    super.didUpdateWidget(old);
+    // The landing let go of the stage (its way in was taken): the sidebar
+    // follows to Prototype.
+    if (old.landing && !widget.landing && _category == _Category.summary) {
+      _category = _home;
+    }
+  }
 
   /// The entry point opened last, kept while the phone walks the shared
   /// steps after it.
   String? _entry;
+
+  /// The journey tab picked last (see [HudJourneyStep.tab]).
+  String? _pickedTab;
 
   /// The flow group picked last, for when no flow is picked yet.
   String? _pickedGroup;
@@ -103,6 +170,20 @@ class _HudRailState extends State<HudRail> {
 
   bool get _journeyIsProgress =>
       _userFlow?.journeyIsProgress ?? _content.journeyIsProgress;
+
+  /// The wireframes of the flow under review (see [HudContent.wireframes]).
+  List<HudJourneyStep> get _wireframes => _content.wireframesOf(_userFlow);
+
+  /// Where the phone sits in the wireframes, if it is in them.
+  int get _wireStep => _wireframes.indexWhere(
+    (s) => s.view == _view && (s.state == null || s.state == _prototype.state),
+  );
+
+  /// The category that holds the view on the phone: Wireframes for a view
+  /// only the wireframes list, Prototype otherwise.
+  _Category get _home => _step < 0 && _wireframes.any((s) => s.view == _view)
+      ? _Category.wireframes
+      : _Category.journey;
 
   /// Where the phone sits in the journey, if it is in it. A step that names
   /// a state only counts in that state.
@@ -136,6 +217,39 @@ class _HudRailState extends State<HudRail> {
   /// Navigator is open with Inspect on, and leaving it closes the code
   /// viewer, which only makes sense beside the tree that opened it.
   void _go(_Category c) {
+    if (widget.mode == HudSidebarMode.hidden) {
+      widget.onModeChanged?.call(widget.restoreMode);
+    }
+    // Summary is the landing, not a panel: tapping it shows the landing
+    // (and closes any panel); tapping it again gives the stage back.
+    if (c == _Category.summary) {
+      var show = !widget.landing;
+      widget.onLandingChanged?.call(show);
+      if (show) widget.onOpenChanged?.call(false);
+      HudInspectorScope.of(context).focus = null;
+      setState(() => _category = show ? c : _Category.journey);
+      return;
+    }
+    if (widget.landing) {
+      widget.onLandingChanged?.call(false);
+      widget.onOpenChanged?.call(true);
+      _select(c);
+      return;
+    }
+    var fold = widget.onOpenChanged;
+    if (fold != null) {
+      // Like an editor's activity bar: the open category's icon folds the
+      // panel, any icon unfolds it on that category.
+      if (widget.open && c == _category) {
+        fold(false);
+        return;
+      }
+      if (!widget.open) fold(true);
+    }
+    _select(c);
+  }
+
+  void _select(_Category c) {
     var inspector = HudInspectorScope.of(context);
     var navigator = c == _Category.journey;
     inspector.picking = navigator && inspector.on;
@@ -153,56 +267,123 @@ class _HudRailState extends State<HudRail> {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      _Strip(
-        content: _content,
-        selected: _category,
-        badges: {
-          if (_content.generalOpenItems.isNotEmpty)
-            _Category.summary: _content.generalOpenItems.length,
-        },
-        onPick: _go,
-      ),
-      Expanded(
-        // The old panel fades out quickly; the new one assembles itself,
-        // its cards rising in one after another (see _panel).
-        child: AnimatedSwitcher(
-          duration: AuraMotion.durationNormal,
-          switchInCurve: HudMotion.flow,
-          switchOutCurve: HudMotion.flow,
-          layoutBuilder: (current, previous) => Stack(
-            alignment: Alignment.topLeft,
-            children: [...previous, ?current],
+  Widget build(BuildContext context) {
+    var hidden = widget.mode == HudSidebarMode.hidden;
+    var open = widget.open && !hidden;
+    var sidebar = HudSidebar(
+      mode: widget.mode,
+      restoreMode: widget.restoreMode,
+      mirrored: widget.mirrored,
+      onModeChanged: widget.onModeChanged ?? (_) {},
+      selected: widget.landing
+          ? _Category.summary.index
+          : open
+          ? _shownCategory.index
+          : null,
+      highlight: _shownCategory.index,
+      top: [
+        for (final c in [
+          _Category.summary,
+          if (_offers(_Category.wireframes)) _Category.wireframes,
+          _Category.journey,
+          if (_offers(_Category.events)) _Category.events,
+        ])
+          HudSidebarEntry(
+            icon: c.icon,
+            label: c.labelIn(_content),
+            onTap: () => _go(c),
           ),
-          transitionBuilder: (child, animation) =>
-              FadeTransition(opacity: animation, child: child),
-          child: KeyedSubtree(
-            key: ValueKey(_category),
-            child: _panel(_category),
+      ],
+      device: widget.device,
+      onDevice: widget.onDevice ?? (_) {},
+      settings: HudSidebarEntry(
+        icon: _Category.layout.icon,
+        label: _Category.layout.label,
+        onTap: () => _go(_Category.layout),
+      ),
+      settingsIndex: _Category.layout.index,
+    );
+    // The panel opens beside the sidebar: its width grows on the HUD's
+    // flow while its glass fades in once there is room, and fades out at
+    // once, ahead of the closing edge.
+    var panel = AnimatedContainer(
+      duration: HudDuration.morph,
+      curve: HudMotion.flow,
+      width: open ? HudSpace.s12 + HudSize.panel : 0,
+      child: OverflowBox(
+        alignment: widget.mirrored
+            ? Alignment.centerRight
+            : Alignment.centerLeft,
+        minWidth: HudSpace.s12 + HudSize.panel,
+        maxWidth: HudSpace.s12 + HudSize.panel,
+        child: AnimatedOpacity(
+          opacity: open ? 1 : 0,
+          duration: open ? HudDuration.morph : HudDuration.normal,
+          curve: open
+              ? const Interval(0.3, 1, curve: HudMotion.flow)
+              : HudMotion.flow,
+          child: AnimatedSlide(
+            offset: open
+                ? Offset.zero
+                : Offset(widget.mirrored ? 0.04 : -0.04, 0),
+            duration: HudDuration.morph,
+            curve: HudMotion.flow,
+            child: IgnorePointer(
+              ignoring: !open,
+              child: Padding(
+                padding: EdgeInsets.only(
+                  left: widget.mirrored ? 0 : HudSpace.s12,
+                  right: widget.mirrored ? HudSpace.s12 : 0,
+                ),
+                child: HudGlass(
+                  tint: HudColors.panel,
+                  // The old panel fades out quickly; the new one assembles
+                  // itself, its cards rising in one after another.
+                  child: AnimatedSwitcher(
+                    duration: HudDuration.normal,
+                    switchInCurve: HudMotion.flow,
+                    switchOutCurve: HudMotion.flow,
+                    layoutBuilder: (current, previous) => Stack(
+                      alignment: Alignment.topLeft,
+                      children: [...previous, ?current],
+                    ),
+                    transitionBuilder: (child, animation) =>
+                        FadeTransition(opacity: animation, child: child),
+                    child: KeyedSubtree(
+                      key: ValueKey(_shownCategory),
+                      child: _panel(_shownCategory),
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
-    ],
-  );
+    );
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: widget.mirrored ? [panel, sidebar] : [sidebar, panel],
+    );
+  }
 
   // Spacing runs on an 8 grid: 20 around the panel, 20 under its title, 12
   // between cards. Inside a card everything starts 16 in, so card titles,
   // plain text and row labels share one left edge.
   Widget _panel(_Category c) => ListView(
     padding: const EdgeInsets.fromLTRB(
-      AuraSpacing.space20,
-      AuraSpacing.space20,
-      AuraSpacing.space20,
-      AuraSpacing.space32,
+      HudSpace.s20,
+      HudSpace.s20,
+      HudSpace.s20,
+      HudSpace.s32,
     ),
     children: [
       for (final (i, w) in [
         Padding(
           padding: const EdgeInsets.only(
-            left: AuraSpacing.space16,
-            bottom: AuraSpacing.space20,
+            left: HudSpace.s16,
+            bottom: HudSpace.s20,
           ),
           child: AuraText(
             c.labelIn(_content),
@@ -212,13 +393,108 @@ class _HudRailState extends State<HudRail> {
         ),
         ...switch (c) {
           _Category.summary => _summary(),
+          _Category.wireframes => _wireframesPanel(),
           _Category.journey => _navigatorPanel(),
+          _Category.events => _eventsPanel(),
           _Category.layout => [_Card(child: widget.layoutControls)],
         },
       ].indexed)
         HudReveal(index: i, child: w),
     ],
   );
+
+  /// Whether the rail offers [c] for the flow under review: Wireframes
+  /// when it has wireframes, Events when one of its views (or the
+  /// content) has events. The others always.
+  bool _offers(_Category c) => switch (c) {
+    _Category.wireframes => _wireframes.isNotEmpty,
+    _Category.events =>
+      _content.actions.isNotEmpty ||
+          _content
+              .viewsIn(_userFlow)
+              .expand((g) => g.views)
+              .any((v) => v.actions?.isNotEmpty ?? false),
+    _ => true,
+  };
+
+  /// The category on show: the picked one, or the Navigator when the flow
+  /// under review does not offer it (another flow was picked).
+  _Category get _shownCategory =>
+      _offers(_category) ? _category : _Category.journey;
+
+  /// Events: the buttons that fire something into the screen on the phone
+  /// (a push arrives, the member goes offline), a card per group, in the
+  /// order each group first comes. The view's own first, then the
+  /// content's.
+  List<Widget> _eventsPanel() {
+    var actions = _content.actionsOn(_view);
+    if (actions.isEmpty) {
+      return [
+        _empty(
+          'Nothing to fire on this screen. Events play on the live '
+          'screens of this flow: open one from the Navigator.',
+        ),
+      ];
+    }
+    var groups = <String, List<HudAction>>{};
+    for (final a in actions) {
+      (groups[a.group ?? 'Events'] ??= []).add(a);
+    }
+    return [
+      for (final MapEntry(key: title, value: list) in groups.entries)
+        _Card(
+          title: title,
+          meta: '${list.length}',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Wrap(
+                spacing: HudSpace.s8,
+                // Each chip carries its own 48 band, so rows sit 16 apart.
+                runSpacing: 0,
+                children: [
+                  for (final a in list)
+                    HudChip(
+                      label: a.label,
+                      icon: a.icon,
+                      semanticLabel: a.label,
+                      onCard: true,
+                      target: true,
+                      onPressed: () => _fire(a),
+                    ),
+                ],
+              ),
+              for (final a in list)
+                if (a.note != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: HudSpace.s8),
+                    child: AuraText(
+                      '${a.label}: ${a.note}',
+                      style: _prose,
+                      color: AuraColors.textInverseMuted,
+                    ),
+                  ),
+            ],
+          ),
+        ),
+    ];
+  }
+
+  /// Fires [a]; an event that lives on another screen moves the phone
+  /// there first.
+  void _fire(HudAction a) {
+    if (a.view != null &&
+        (a.view != _view || (a.state != null && a.state != _prototype.state))) {
+      _show(a.view!, state: a.state);
+      // The screen that listens is not on the phone yet: fire once it has
+      // mounted, after the frame that builds it (as GUIDE promises).
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => _prototype.fire(a))
+        ..scheduleFrame();
+      return;
+    }
+    _prototype.fire(a);
+  }
 
   /// A card that says a category has nothing to show yet, and why.
   Widget _empty(String text) => _Card(
@@ -251,7 +527,7 @@ class _HudRailState extends State<HudRail> {
             _JumpRow(
               label: 'Screen',
               value: view.label,
-              onTap: () => _go(_Category.journey),
+              onTap: () => _go(_home),
             ),
             if (_userFlow != null)
               _JumpRow(
@@ -269,13 +545,12 @@ class _HudRailState extends State<HudRail> {
               _JumpRow(
                 label: 'State',
                 value: state.fullLabel,
-                onTap: () => _go(_Category.journey),
+                onTap: () => _go(_home),
               ),
             if (_content.openItemsOn(_view).isNotEmpty)
               _JumpRow(
-                label: 'Not final here',
+                label: 'Still open here',
                 value: '${_content.openItemsOn(_view).length}',
-                onTap: () => _go(_Category.journey),
               ),
           ],
         ),
@@ -289,9 +564,26 @@ class _HudRailState extends State<HudRail> {
             color: AuraColors.textInverseMuted,
           ),
         ),
+      // What is not final on this screen: the steps only count it.
+      if (_content.openItemsOn(_view).isNotEmpty)
+        _Card(
+          title: 'Still open here',
+          meta: '${_content.openItemsOn(_view).length}',
+          child: Column(
+            children: [
+              for (final o in _content.openItemsOn(_view))
+                _OpenItem(
+                  what: o.state == null
+                      ? o.what
+                      : '${o.what} · ${states.where((x) => x.id == o.state).firstOrNull?.label ?? o.state}',
+                  note: o.note,
+                ),
+            ],
+          ),
+        ),
       if (_content.generalOpenItems.isNotEmpty)
         _Card(
-          title: 'Not final',
+          title: 'Still open',
           meta: '${_content.generalOpenItems.length}',
           child: Column(
             children: [
@@ -308,7 +600,33 @@ class _HudRailState extends State<HudRail> {
   /// outside the journey, and the pieces of the screen on the phone.
   List<Widget> _navigatorPanel() {
     var steps = _journey;
-    var inJourney = {for (final st in steps) st.view};
+    // Tabs, when the steps name two or more: the phone's tab, else the
+    // last picked, else the first. Only its steps show, numbered from 1.
+    var tabs = [
+      ...{
+        for (final st in steps)
+          if (st.tab != null) st.tab!,
+      },
+    ];
+    var hasTabs = tabs.length > 1;
+    var phoneTab = _step >= 0 ? steps[_step].tab : null;
+    var tab = phoneTab ?? (tabs.contains(_pickedTab) ? _pickedTab : null);
+    tab ??= tabs.firstOrNull;
+    bool shown(HudJourneyStep st) =>
+        !hasTabs || st.tab == null || st.tab == tab;
+    var counted = <(int, HudJourneyStep)>[];
+    for (final (i, st) in steps.indexed) {
+      if (!shown(st)) continue;
+      counted.add((
+        i,
+        hasTabs && st.lead == null ? st.withLead('${counted.length + 1}') : st,
+      ));
+    }
+    var inJourney = {
+      for (final st in steps) st.view,
+      // Wireframes have their own category.
+      for (final st in _wireframes) st.view,
+    };
     var others = [
       for (final g in _content.viewsIn(_userFlow))
         for (final v in g.views)
@@ -317,7 +635,7 @@ class _HudRailState extends State<HudRail> {
     // The journey's entry points, in order. Without them, one list.
     var entries = [
       ...{
-        for (final st in steps)
+        for (final (_, st) in counted)
           if (st.entry != null) st.entry!,
       },
     ];
@@ -328,20 +646,36 @@ class _HudRailState extends State<HudRail> {
         : entries.firstOrNull;
     return [
       if (_content.userFlows.isNotEmpty) _flowCard(),
-      if (steps.isNotEmpty && entries.isEmpty)
+      if (hasTabs)
+        Padding(
+          padding: const EdgeInsets.only(bottom: HudSpace.s12),
+          child: HudChoice<String>(
+            label: null,
+            value: tab!,
+            options: [for (final t in tabs) (t, t)],
+            onChanged: (t) {
+              setState(() => _pickedTab = t);
+              var first = steps.where((st) => st.tab == t).firstOrNull;
+              if (first != null) _show(first.view, state: first.state);
+            },
+          ),
+        ),
+      if (counted.isNotEmpty && entries.isEmpty)
         _Card(
           title: _journeyTitle,
           flush: true,
-          meta: _journeyIsProgress && _step >= 0
+          meta: _journeyIsProgress && _step >= 0 && !hasTabs
               ? '${_step + 1} of ${steps.length}'
-              : '${steps.length}',
-          child: _stepColumn([for (final (i, st) in steps.indexed) (i, st)]),
+              : '${counted.length}',
+          child: _stepColumn(counted),
         ),
       for (final e in entries)
         _EntryCard(
           title: e,
           lead: steps.firstWhere((st) => st.entry == e).lead,
-          count: steps.where((st) => st.entry == e || st.entry == null).length,
+          count: counted
+              .where((x) => x.$2.entry == e || x.$2.entry == null)
+              .length,
           open: e == open,
           onTap: () {
             if (e == open) return;
@@ -351,7 +685,7 @@ class _HudRailState extends State<HudRail> {
           },
           // Its own steps, then the shared ones.
           child: _stepColumn([
-            for (final (i, st) in steps.indexed)
+            for (final (i, st) in counted)
               if (st.entry == e || st.entry == null) (i, st),
           ]),
         ),
@@ -361,8 +695,8 @@ class _HudRailState extends State<HudRail> {
           flush: true,
           meta: '${others.length}',
           child: HudLiquidColumn(
-            gap: AuraSpacing.space2,
-            radius: AuraSpacing.radiusMd,
+            gap: HudSpace.s2,
+            radius: HudRadius.item,
             selected: null,
             children: [
               for (final v in others)
@@ -372,8 +706,8 @@ class _HudRailState extends State<HudRail> {
                   current: v.id == _view && _step < 0,
                   done: false,
                   flag: _content.openItemsOn(v.id).length,
-                  detail: v.id == _view && _step < 0
-                      ? _detail(v.id, note: v.note, withStates: true)
+                  detail: v.id == _view && _step < 0 && !_sidebarSteps(v.id)
+                      ? _detail(v.id, note: v.note)
                       : null,
                   onTap: () => _show(v.id),
                 ),
@@ -386,11 +720,73 @@ class _HudRailState extends State<HudRail> {
     ];
   }
 
+  /// Wireframes: views to look at one by one, outside the journey. A card
+  /// per chapter, a row per entry point (a case) that sends the phone to
+  /// its first step; the steps sidebar walks the rest.
+  List<Widget> _wireframesPanel() {
+    var steps = _wireframes;
+    if (steps.isEmpty) {
+      return [
+        if (_content.userFlows.isNotEmpty) _flowCard(),
+        _empty('This flow has no wireframes to look at yet.'),
+      ];
+    }
+    var at = _wireStep;
+    var here = at >= 0 ? steps[at].entry ?? '' : null;
+    var entries = [
+      ...{for (final st in steps) st.entry ?? ''},
+    ];
+    // Entry points by chapter, in the order they first come.
+    var chapters = <String, List<String>>{};
+    for (final e in entries) {
+      var first = steps.firstWhere((st) => (st.entry ?? '') == e);
+      (chapters[first.chapter ?? 'Wireframes'] ??= []).add(e);
+    }
+    return [
+      if (_content.userFlows.isNotEmpty) _flowCard(),
+      for (final MapEntry(key: chapter, value: list) in chapters.entries)
+        _Card(
+          title: chapter,
+          flush: true,
+          meta: '${list.length}',
+          child: HudLiquidColumn(
+            gap: HudSpace.s2,
+            radius: HudRadius.item,
+            selected: null,
+            children: [
+              for (final (k, e) in list.indexed)
+                Builder(
+                  builder: (context) {
+                    var first = steps.firstWhere((st) => (st.entry ?? '') == e);
+                    return _StepRow(
+                      step: _Step(
+                        e.isEmpty ? _content.view(first.view).label : e,
+                      ),
+                      lead: first.lead ?? '${k + 1}',
+                      current: e == here,
+                      done: false,
+                      flag: _content.openItemsOn(first.view).length,
+                      onTap: () => _show(first.view, state: first.state),
+                    );
+                  },
+                ),
+            ],
+          ),
+        ),
+    ];
+  }
+
   /// Steps as rows, each with its place in the journey. A step with a
   /// divider after it draws the divider. No drop on the steps: the lime
   /// number marks the current one, and the drop would make everything it
   /// unfolds look chosen too.
-  Widget _stepColumn(List<(int, HudJourneyStep)> items) {
+  Widget _stepColumn(
+    List<(int, HudJourneyStep)> items, {
+    int? current,
+    bool? progress,
+  }) {
+    var at = current ?? _step;
+    var walked = progress ?? _journeyIsProgress;
     var rows = <Widget>[];
     for (final (i, st) in items) {
       var view = _content.view(st.view);
@@ -399,7 +795,7 @@ class _HudRailState extends State<HudRail> {
           .statesOf(st.view)
           .where((x) => x.id == st.state)
           .firstOrNull;
-      var current = i == _step;
+      var here = i == at;
       rows.add(
         _StepRow(
           step: _Step(
@@ -407,10 +803,10 @@ class _HudRailState extends State<HudRail> {
             offApp: _content.flowOf(st.view).order > 0,
           ),
           lead: st.lead ?? '${i + 1}',
-          current: current,
-          done: _journeyIsProgress && _step >= 0 && i < _step,
+          current: here,
+          done: walked && at >= 0 && i < at,
           flag: _content.openItemsOn(st.view).length,
-          detail: current
+          detail: here && !_sidebarSteps(st.view)
               ? _detail(
                   st.view,
                   note: state == null ? view.note : view.label,
@@ -423,10 +819,75 @@ class _HudRailState extends State<HudRail> {
       if (st.dividerAfter != null) rows.add(_Divider(st.dividerAfter!));
     }
     return HudLiquidColumn(
-      gap: AuraSpacing.space2,
-      radius: AuraSpacing.radiusMd,
+      gap: HudSpace.s2,
+      radius: HudRadius.item,
       selected: null,
       children: rows,
+    );
+  }
+
+  /// Whether [view]'s states live in the steps sidebar rather than here (or
+  /// the flow opted into it, which keeps every row bare).
+  bool _sidebarSteps(String view) =>
+      _content.stepsOn(_prototype.userFlow) ||
+      _content.hasSteps(view, flow: _prototype.userFlow);
+
+  /// What the current row unfolds when the view has no steps sidebar: its
+  /// note, its states and what on it is not final, as before the sidebar.
+  Widget _detail(String viewId, {String? note, bool withStates = true}) {
+    var states = withStates ? _content.statesOf(viewId) : const <HudState>[];
+    var open = _content.openItemsOn(viewId);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (note != null)
+          Padding(
+            padding: const EdgeInsets.only(top: HudSpace.s4),
+            child: AuraText(
+              note,
+              style: _proseSm,
+              color: AuraColors.textInverseMuted,
+            ),
+          ),
+        if (states.isNotEmpty) ...[
+          const SizedBox(height: HudSpace.s8),
+          for (final (g, inGroup) in _groups(states)) ...[
+            if (g != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  HudSpace.s8,
+                  HudSpace.s8,
+                  HudSpace.s8,
+                  HudSpace.s4,
+                ),
+                child: AuraText(
+                  g.toUpperCase(),
+                  style: AuraTextStyles.labelSm,
+                  color: AuraColors.textInverseSubtle,
+                ),
+              ),
+            for (final st in inGroup)
+              _StateRow(
+                label: st.label,
+                selected: st.id == _prototype.state,
+                onTap: () {
+                  HudInspectorScope.of(context).focus = null;
+                  _prototype.setState(st.id);
+                },
+              ),
+          ],
+        ],
+        if (open.isNotEmpty) ...[
+          const SizedBox(height: HudSpace.s4),
+          for (final o in open)
+            _OpenItem(
+              what: o.state == null
+                  ? o.what
+                  : '${o.what} · ${_content.statesOf(viewId).where((x) => x.id == o.state).firstOrNull?.label ?? o.state}',
+              note: o.note,
+            ),
+        ],
+      ],
     );
   }
 
@@ -441,7 +902,7 @@ class _HudRailState extends State<HudRail> {
         if (groups.isEmpty || f.group == group) f,
     ];
     return Padding(
-      padding: const EdgeInsets.only(bottom: AuraSpacing.space12),
+      padding: const EdgeInsets.only(bottom: HudSpace.s12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -456,7 +917,7 @@ class _HudRailState extends State<HudRail> {
                 );
               },
             ),
-            const SizedBox(height: AuraSpacing.space8),
+            const SizedBox(height: HudSpace.s8),
           ],
           // Only the flows: a prototype is reviewed one flow at a time
           // (Nov 12, 2026, Christian: All views was not needed).
@@ -467,66 +928,6 @@ class _HudRailState extends State<HudRail> {
           ),
         ],
       ),
-    );
-  }
-
-  /// What the current row unfolds: its note, its states and what on it is
-  /// not final.
-  Widget _detail(String viewId, {String? note, bool withStates = true}) {
-    var states = withStates ? _content.statesOf(viewId) : const <HudState>[];
-    var open = _content.openItemsOn(viewId);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (note != null)
-          Padding(
-            padding: const EdgeInsets.only(top: AuraSpacing.space4),
-            child: AuraText(
-              note,
-              style: _proseSm,
-              color: AuraColors.textInverseMuted,
-            ),
-          ),
-        if (states.isNotEmpty) ...[
-          const SizedBox(height: AuraSpacing.space8),
-          for (final (g, inGroup) in _groups(states)) ...[
-            if (g != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(
-                  AuraSpacing.space8,
-                  AuraSpacing.space8,
-                  AuraSpacing.space8,
-                  AuraSpacing.space4,
-                ),
-                child: AuraText(
-                  g.toUpperCase(),
-                  style: AuraTextStyles.labelSm,
-                  color: AuraColors.textInverseSubtle,
-                ),
-              ),
-            for (final st in inGroup)
-              _StateRow(
-                label: st.label,
-                note: st.note,
-                selected: st.id == _prototype.state,
-                onTap: () {
-                  HudInspectorScope.of(context).focus = null;
-                  _prototype.setState(st.id);
-                },
-              ),
-          ],
-        ],
-        if (open.isNotEmpty) ...[
-          const SizedBox(height: AuraSpacing.space4),
-          for (final o in open)
-            _OpenItem(
-              what: o.state == null
-                  ? o.what
-                  : '${o.what} · ${_content.statesOf(viewId).where((x) => x.id == o.state).firstOrNull?.label ?? o.state}',
-              note: o.note,
-            ),
-        ],
-      ],
     );
   }
 
@@ -549,10 +950,10 @@ class _HudRailState extends State<HudRail> {
             Padding(
               padding: on && tree.isNotEmpty
                   ? const EdgeInsets.fromLTRB(
-                      AuraSpacing.space8,
+                      HudSpace.s8,
                       0,
-                      AuraSpacing.space8,
-                      AuraSpacing.space8,
+                      HudSpace.s8,
+                      HudSpace.s8,
                     )
                   : EdgeInsets.zero,
               child: HudSwitch(
@@ -563,7 +964,7 @@ class _HudRailState extends State<HudRail> {
             ),
             if (!on)
               Padding(
-                padding: const EdgeInsets.only(top: AuraSpacing.space8),
+                padding: const EdgeInsets.only(top: HudSpace.s8),
                 child: AuraText(
                   'See how the screen is built: its pieces on the phone and '
                   'their code.',
@@ -573,7 +974,7 @@ class _HudRailState extends State<HudRail> {
               )
             else if (tree.isEmpty)
               Padding(
-                padding: const EdgeInsets.only(top: AuraSpacing.space8),
+                padding: const EdgeInsets.only(top: HudSpace.s8),
                 child: AuraText(
                   'No pieces marked on this screen yet. Wrap them in '
                   'HudComponent to see how the screen is built.',
@@ -583,8 +984,8 @@ class _HudRailState extends State<HudRail> {
               )
             else
               HudLiquidColumn(
-                gap: AuraSpacing.space2,
-                radius: AuraSpacing.radiusMd,
+                gap: HudSpace.s2,
+                radius: HudRadius.item,
                 selected: focused < 0 ? null : focused,
                 children: [
                   for (final e in tree)
@@ -625,20 +1026,20 @@ class _Divider extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(AuraSpacing.space8),
+    padding: const EdgeInsets.all(HudSpace.s8),
     child: Row(
       children: [
         // A short rule, the width of a step's badge, then the caption, which
         // can wrap: it never fights the rule for room.
         const SizedBox(
-          width: AuraSpacing.space24,
+          width: HudSpace.s24,
           child: Divider(
             height: AuraSpacing.borderWidthThin,
             thickness: AuraSpacing.borderWidthThin,
             color: AuraColors.borderInverseSubtle,
           ),
         ),
-        const SizedBox(width: AuraSpacing.space12),
+        const SizedBox(width: HudSpace.s12),
         Flexible(
           child: AuraText(
             text,
@@ -664,190 +1065,6 @@ class _Step {
 }
 
 /// The icon strip: one button per category, Layout pinned to the foot.
-class _Strip extends StatelessWidget {
-  const _Strip({
-    required this.content,
-    required this.selected,
-    required this.badges,
-    required this.onPick,
-  });
-
-  final HudContent content;
-  final _Category selected;
-  final Map<_Category, int> badges;
-  final ValueChanged<_Category> onPick;
-
-  /// The height each button takes: the 40 button and its 4 above and below.
-  static const double _slot = AuraSpacing.space48;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: AuraSpacing.space48,
-    padding: const EdgeInsets.symmetric(vertical: AuraSpacing.space12),
-    color: AuraColors.surfaceInverse,
-    // The edge is painted over, not laid out, so it takes no width and the
-    // strip's centre stays at 24: the same axis as the header's toggle.
-    foregroundDecoration: const BoxDecoration(
-      border: Border(right: BorderSide(color: AuraColors.borderInverseFaint)),
-    ),
-    child: LayoutBuilder(
-      builder: (context, box) {
-        var top = selected == _Category.layout
-            ? box.maxHeight - _slot
-            : _Category.values.indexOf(selected) * _slot;
-        // Expand, so the column of buttons spans the strip and centres
-        // them, instead of shrinking to one button and hugging the left.
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            // One highlight that flows between buttons like a drop of
-            // liquid, instead of one that blinks on and off.
-            HudLiquidDrop(
-              rect: Rect.fromLTWH(
-                (box.maxWidth - AuraSpacing.space40) / 2,
-                top + AuraSpacing.space4,
-                AuraSpacing.space40,
-                AuraSpacing.space40,
-              ),
-              color: AuraColors.surfaceInverseL2,
-              radius: AuraSpacing.radiusMd,
-            ),
-            Column(
-              children: [
-                for (final c in _Category.values)
-                  if (c != _Category.layout)
-                    _StripButton(
-                      category: c,
-                      label: c.labelIn(content),
-                      selected: c == selected,
-                      badge: badges[c],
-                      onTap: () => onPick(c),
-                    ),
-                const Spacer(),
-                _StripButton(
-                  category: _Category.layout,
-                  label: _Category.layout.label,
-                  selected: selected == _Category.layout,
-                  onTap: () => onPick(_Category.layout),
-                ),
-              ],
-            ),
-          ],
-        );
-      },
-    ),
-  );
-}
-
-class _StripButton extends StatefulWidget {
-  const _StripButton({
-    required this.category,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-    this.badge,
-  });
-
-  final _Category category;
-  final String label;
-  final bool selected;
-  final int? badge;
-  final VoidCallback onTap;
-
-  @override
-  State<_StripButton> createState() => _StripButtonState();
-}
-
-class _StripButtonState extends State<_StripButton> {
-  bool _hover = false;
-
-  @override
-  Widget build(BuildContext context) {
-    var selected = widget.selected;
-    return Tooltip(
-      message: widget.label,
-      waitDuration: AuraMotion.durationXSlow,
-      child: Semantics(
-        button: true,
-        selected: selected,
-        label: widget.label,
-        excludeSemantics: true,
-        child: MouseRegion(
-          cursor: SystemMouseCursors.click,
-          onEnter: (_) => setState(() => _hover = true),
-          onExit: (_) => setState(() => _hover = false),
-          child: GestureDetector(
-            onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: AuraSpacing.space4),
-              child: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  AnimatedContainer(
-                    duration: AuraMotion.durationSlow,
-                    curve: HudMotion.flow,
-                    width: AuraSpacing.space40,
-                    height: AuraSpacing.space40,
-                    alignment: Alignment.center,
-                    // Clear at rest, so the travelling highlight shows
-                    // through; a faint lift on hover.
-                    decoration: BoxDecoration(
-                      color: !selected && _hover
-                          ? AuraColors.surfaceInverseFaint
-                          : AuraColors.surfaceInverseFaint.withValues(alpha: 0),
-                      borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
-                    ),
-                    child: AnimatedScale(
-                      scale: selected ? 1.1 : 1,
-                      duration: AuraMotion.durationSlow,
-                      curve: HudMotion.wobble,
-                      child: TweenAnimationBuilder<Color?>(
-                        tween: ColorTween(
-                          end: selected
-                              ? AuraColors.interactiveAccentOn
-                              : _hover
-                              ? AuraColors.iconInverse
-                              : AuraColors.iconInverseSubtle,
-                        ),
-                        duration: AuraMotion.durationSlow,
-                        curve: HudMotion.flow,
-                        builder: (context, color, _) => Icon(
-                          widget.category.icon,
-                          size: AuraSpacing.space16,
-                          color: color,
-                        ),
-                      ),
-                    ),
-                  ),
-                  if (widget.badge != null)
-                    Positioned(
-                      top: AuraSpacing.space4,
-                      right: AuraSpacing.space4,
-                      child: Container(
-                        width: AuraSpacing.space14,
-                        height: AuraSpacing.space14,
-                        alignment: Alignment.center,
-                        decoration: const BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: AuraColors.surfaceInverseL3,
-                        ),
-                        child: AuraText(
-                          '${widget.badge}',
-                          style: AuraTextStyles.labelSmLight,
-                          color: AuraColors.textInverse,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// A layer-2 card on the rail, with an optional title and meta.
 class _Card extends StatelessWidget {
   const _Card({required this.child, this.title, this.meta, this.flush = false});
@@ -863,11 +1080,11 @@ class _Card extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    margin: const EdgeInsets.only(bottom: AuraSpacing.space12),
-    padding: const EdgeInsets.all(AuraSpacing.space8),
+    margin: const EdgeInsets.only(bottom: HudSpace.s12),
+    padding: const EdgeInsets.all(HudSpace.s8),
     decoration: BoxDecoration(
       color: AuraColors.surfaceInverseL2,
-      borderRadius: BorderRadius.circular(AuraSpacing.radiusLg),
+      borderRadius: BorderRadius.circular(HudRadius.panel),
       border: Border.all(
         color: AuraColors.borderInverseFaint,
         width: AuraSpacing.borderWidthThin,
@@ -879,10 +1096,10 @@ class _Card extends StatelessWidget {
         if (title != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(
-              AuraSpacing.space8,
-              AuraSpacing.space8,
-              AuraSpacing.space8,
-              AuraSpacing.space12,
+              HudSpace.s8,
+              HudSpace.s8,
+              HudSpace.s8,
+              HudSpace.s12,
             ),
             child: Row(
               children: [
@@ -907,10 +1124,10 @@ class _Card extends StatelessWidget {
         else
           Padding(
             padding: EdgeInsets.fromLTRB(
-              AuraSpacing.space8,
-              title == null ? AuraSpacing.space8 : 0,
-              AuraSpacing.space8,
-              AuraSpacing.space8,
+              HudSpace.s8,
+              title == null ? HudSpace.s8 : 0,
+              HudSpace.s8,
+              HudSpace.s8,
             ),
             child: child,
           ),
@@ -945,14 +1162,14 @@ class _JumpRowState extends State<_JumpRow> {
     child: GestureDetector(
       onTap: widget.onTap,
       child: AnimatedContainer(
-        duration: AuraMotion.durationSlow,
+        duration: HudDuration.settle,
         curve: HudMotion.flow,
-        padding: const EdgeInsets.all(AuraSpacing.space8),
+        padding: const EdgeInsets.all(HudSpace.s8),
         decoration: BoxDecoration(
           color: _hover
               ? AuraColors.surfaceInverseL3
               : AuraColors.surfaceInverseL2,
-          borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+          borderRadius: BorderRadius.circular(HudRadius.item),
         ),
         child: Row(
           children: [
@@ -963,7 +1180,7 @@ class _JumpRowState extends State<_JumpRow> {
               style: AuraTextStyles.labelMd,
               color: AuraColors.textInverseMuted,
             ),
-            const SizedBox(width: AuraSpacing.space12),
+            const SizedBox(width: HudSpace.s12),
             Expanded(
               child: AuraText(
                 widget.value,
@@ -975,10 +1192,10 @@ class _JumpRowState extends State<_JumpRow> {
               ),
             ),
             if (widget.onTap != null) ...[
-              const SizedBox(width: AuraSpacing.space4),
+              const SizedBox(width: HudSpace.s4),
               Icon(
                 AuraIcons.forward,
-                size: AuraSpacing.space12,
+                size: HudSpace.s12,
                 color: AuraColors.iconInverseSubtle,
               ),
             ],
@@ -1004,13 +1221,13 @@ class _StepRow extends StatelessWidget {
 
   final _Step step;
 
+  /// What the row unfolds while it is the current one: its note, states
+  /// and open items, when the view has no steps sidebar.
+  final Widget? detail;
+
   /// How many open items sit on the step's view: a ⚠ and the count on the
   /// right.
   final int flag;
-
-  /// What the row unfolds while it is the current one: note, states, open
-  /// items.
-  final Widget? detail;
 
   /// What the badge shows: its place, or a rung on a ladder.
   final String lead;
@@ -1024,21 +1241,21 @@ class _StepRow extends StatelessWidget {
     child: GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: AuraMotion.durationSlow,
+        duration: HudDuration.settle,
         curve: HudMotion.flow,
-        padding: const EdgeInsets.all(AuraSpacing.space8),
+        padding: const EdgeInsets.all(HudSpace.s8),
         decoration: BoxDecoration(
           color: hudRowFill(hover: false),
-          borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+          borderRadius: BorderRadius.circular(HudRadius.item),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             AnimatedContainer(
-              duration: AuraMotion.durationSlow,
+              duration: HudDuration.settle,
               curve: HudMotion.flow,
-              width: AuraSpacing.space24,
-              height: AuraSpacing.space24,
+              width: HudSpace.s24,
+              height: HudSpace.s24,
               alignment: Alignment.center,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
@@ -1049,7 +1266,7 @@ class _StepRow extends StatelessWidget {
               child: done && !current
                   ? Icon(
                       AuraIcons.check,
-                      size: AuraSpacing.space12,
+                      size: HudSpace.s12,
                       color: AuraColors.iconInverse,
                     )
                   : AuraText(
@@ -1057,10 +1274,10 @@ class _StepRow extends StatelessWidget {
                       style: AuraTextStyles.labelSm,
                       color: current
                           ? AuraColors.textOnAccentBright
-                          : AuraColors.textInverseSubtle,
+                          : AuraColors.textInverseMuted,
                     ),
             ),
-            const SizedBox(width: AuraSpacing.space12),
+            const SizedBox(width: HudSpace.s12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -1074,9 +1291,9 @@ class _StepRow extends StatelessWidget {
                         ? AuraColors.textInverse
                         : AuraColors.textInverseMuted,
                   ),
-                  if (step.offApp) const _LeavesTheApp(),
+                  if (step.offApp && current) const _LeavesTheApp(),
                   AnimatedSize(
-                    duration: AuraMotion.durationExpand,
+                    duration: HudDuration.expand,
                     curve: HudMotion.flow,
                     alignment: Alignment.topLeft,
                     child: detail ?? const SizedBox(width: double.infinity),
@@ -1085,14 +1302,14 @@ class _StepRow extends StatelessWidget {
               ),
             ),
             if (flag > 0) ...[
-              const SizedBox(width: AuraSpacing.space8),
-              const SizedBox(height: AuraSpacing.space24),
+              const SizedBox(width: HudSpace.s8),
+              const SizedBox(height: HudSpace.s24),
               Icon(
                 AuraIcons.warning,
-                size: AuraSpacing.space12,
+                size: HudSpace.s12,
                 color: AuraColors.iconInverseSubtle,
               ),
-              const SizedBox(width: AuraSpacing.space2),
+              const SizedBox(width: HudSpace.s2),
               AuraText(
                 '$flag',
                 style: AuraTextStyles.labelSm,
@@ -1111,15 +1328,11 @@ class _StepRow extends StatelessWidget {
 class _StateRow extends StatefulWidget {
   const _StateRow({
     required this.label,
-    this.note,
     required this.selected,
     required this.onTap,
   });
 
   final String label;
-
-  /// One line on what it is, shown while it is the chosen one.
-  final String? note;
   final bool selected;
   final VoidCallback onTap;
 
@@ -1144,36 +1357,33 @@ class _StateRowState extends State<_StateRow> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: AuraMotion.durationSlow,
+          duration: HudDuration.settle,
           curve: HudMotion.flow,
-          padding: const EdgeInsets.all(AuraSpacing.space8),
+          padding: const EdgeInsets.all(HudSpace.s8),
           decoration: BoxDecoration(
             color: fill,
-            borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+            borderRadius: BorderRadius.circular(HudRadius.item),
           ),
           child: Row(
             children: [
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    AuraText(
-                      widget.label,
-                      style: selected
-                          ? AuraTextStyles.labelMdStrong
-                          : AuraTextStyles.labelMd,
-                      color: selected
-                          ? AuraColors.textInverse
-                          : AuraColors.textInverseMuted,
-                    ),
-                    _Note(text: widget.note, open: selected),
-                  ],
+                child: AuraText(
+                  widget.label,
+                  style: selected
+                      ? AuraTextStyles.labelMdStrong
+                      : AuraTextStyles.labelMd,
+                  color: selected
+                      ? AuraColors.textInverse
+                      : AuraColors.textInverseMuted,
+                  // Two lines: long state names stay readable.
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
               if (selected)
                 Icon(
                   AuraIcons.check,
-                  size: AuraSpacing.space14,
+                  size: HudSpace.s14,
                   color: AuraColors.interactiveAccentOn,
                 ),
             ],
@@ -1216,12 +1426,12 @@ class _TreeRowState extends State<_TreeRow> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: AuraMotion.durationSlow,
+          duration: HudDuration.settle,
           curve: HudMotion.flow,
-          padding: const EdgeInsets.symmetric(horizontal: AuraSpacing.space8),
+          padding: const EdgeInsets.symmetric(horizontal: HudSpace.s8),
           decoration: BoxDecoration(
             color: hudRowFill(hover: _hover && !selected),
-            borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+            borderRadius: BorderRadius.circular(HudRadius.item),
           ),
           child: IntrinsicHeight(
             child: Row(
@@ -1230,10 +1440,10 @@ class _TreeRowState extends State<_TreeRow> {
                 // One guide per ancestor, each in that ancestor's color.
                 for (var d = 0; d < e.depth; d++)
                   Container(
-                    width: AuraSpacing.space12,
+                    width: HudSpace.s12,
                     alignment: Alignment.centerLeft,
                     // On the centre of the parent's dot above.
-                    padding: const EdgeInsets.only(left: AuraSpacing.space4),
+                    padding: const EdgeInsets.only(left: HudSpace.s4),
                     child: Container(
                       width: AuraSpacing.borderWidthDefault,
                       color: HudDepthColors.onDark(d),
@@ -1241,20 +1451,18 @@ class _TreeRowState extends State<_TreeRow> {
                   ),
                 Center(
                   child: Container(
-                    width: AuraSpacing.space8,
-                    height: AuraSpacing.space8,
+                    width: HudSpace.s8,
+                    height: HudSpace.s8,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: HudDepthColors.onDark(e.depth),
                     ),
                   ),
                 ),
-                const SizedBox(width: AuraSpacing.space8),
+                const SizedBox(width: HudSpace.s8),
                 Expanded(
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: AuraSpacing.space6,
-                    ),
+                    padding: const EdgeInsets.symmetric(vertical: HudSpace.s6),
                     child: AuraText(
                       e.count > 1 ? '${e.name} ×${e.count}' : e.name,
                       style: selected
@@ -1284,47 +1492,21 @@ class _TreeRowState extends State<_TreeRow> {
   }
 }
 
-/// A row's one-line note, unfolding under its label while the row is the
-/// current one.
-class _Note extends StatelessWidget {
-  const _Note({required this.text, required this.open});
-
-  final String? text;
-  final bool open;
-
-  @override
-  Widget build(BuildContext context) => AnimatedSize(
-    duration: AuraMotion.durationExpand,
-    curve: HudMotion.flow,
-    alignment: Alignment.topLeft,
-    child: text != null && open
-        ? Padding(
-            padding: const EdgeInsets.only(top: AuraSpacing.space4),
-            child: AuraText(
-              text!,
-              style: _proseSm,
-              color: AuraColors.textInverseMuted,
-            ),
-          )
-        : const SizedBox(width: double.infinity),
-  );
-}
-
 /// The off-app marker under a journey step.
 class _LeavesTheApp extends StatelessWidget {
   const _LeavesTheApp();
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(top: AuraSpacing.space2),
+    padding: const EdgeInsets.only(top: HudSpace.s2),
     child: Row(
       children: [
         Icon(
           AuraIcons.externalLink,
-          size: AuraSpacing.space12,
+          size: HudSpace.s12,
           color: AuraColors.iconInverseSubtle,
         ),
-        const SizedBox(width: AuraSpacing.space4),
+        const SizedBox(width: HudSpace.s4),
         AuraText(
           'Leaves the app',
           style: AuraTextStyles.labelSmLight,
@@ -1344,19 +1526,19 @@ class _OpenItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.symmetric(vertical: AuraSpacing.space8),
+    padding: const EdgeInsets.symmetric(vertical: HudSpace.s8),
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(top: AuraSpacing.space2),
+          padding: const EdgeInsets.only(top: HudSpace.s2),
           child: Icon(
             AuraIcons.warning,
-            size: AuraSpacing.space14,
+            size: HudSpace.s14,
             color: AuraColors.iconInverseSubtle,
           ),
         ),
-        const SizedBox(width: AuraSpacing.space8),
+        const SizedBox(width: HudSpace.s8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1366,7 +1548,7 @@ class _OpenItem extends StatelessWidget {
                 style: AuraTextStyles.labelMdStrong,
                 color: AuraColors.textInverse,
               ),
-              const SizedBox(height: AuraSpacing.space4),
+              const SizedBox(height: HudSpace.s4),
               AuraText(
                 note,
                 style: _proseSm,
@@ -1409,17 +1591,17 @@ class HudStatesRail extends StatelessWidget {
         // A new view assembles its cards again, one after another.
         key: ValueKey(prototype.view),
         padding: const EdgeInsets.fromLTRB(
-          AuraSpacing.space16,
-          AuraSpacing.space20,
-          AuraSpacing.space16,
-          AuraSpacing.space32,
+          HudSpace.s16,
+          HudSpace.s20,
+          HudSpace.s16,
+          HudSpace.s32,
         ),
         children: [
           for (final (i, w) in [
             Padding(
               padding: const EdgeInsets.only(
-                left: AuraSpacing.space4,
-                bottom: AuraSpacing.space4,
+                left: HudSpace.s4,
+                bottom: HudSpace.s4,
               ),
               child: AuraText(
                 'STATES · ${states.length}',
@@ -1429,8 +1611,8 @@ class HudStatesRail extends StatelessWidget {
             ),
             Padding(
               padding: const EdgeInsets.only(
-                left: AuraSpacing.space4,
-                bottom: AuraSpacing.space8,
+                left: HudSpace.s4,
+                bottom: HudSpace.s8,
               ),
               child: AuraText(
                 view.label,
@@ -1441,8 +1623,8 @@ class HudStatesRail extends StatelessWidget {
             if (view.note != null)
               Padding(
                 padding: const EdgeInsets.only(
-                  left: AuraSpacing.space4,
-                  bottom: AuraSpacing.space20,
+                  left: HudSpace.s4,
+                  bottom: HudSpace.s20,
                 ),
                 child: AuraText(
                   view.note!,
@@ -1454,10 +1636,10 @@ class HudStatesRail extends StatelessWidget {
               if (g != null)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
-                    AuraSpacing.space4,
-                    AuraSpacing.space12,
-                    AuraSpacing.space4,
-                    AuraSpacing.space8,
+                    HudSpace.s4,
+                    HudSpace.s12,
+                    HudSpace.s4,
+                    HudSpace.s8,
                   ),
                   child: Row(
                     children: [
@@ -1478,7 +1660,7 @@ class HudStatesRail extends StatelessWidget {
                 ),
               for (final st in inGroup)
                 Padding(
-                  padding: const EdgeInsets.only(bottom: AuraSpacing.space8),
+                  padding: const EdgeInsets.only(bottom: HudSpace.s8),
                   child: _StateCard(
                     state: st,
                     selected: st.id == prototype.state,
@@ -1535,14 +1717,14 @@ class _StateCardState extends State<_StateCard> {
       child: GestureDetector(
         onTap: widget.onTap,
         child: AnimatedContainer(
-          duration: AuraMotion.durationSlow,
+          duration: HudDuration.settle,
           curve: HudMotion.flow,
-          padding: const EdgeInsets.all(AuraSpacing.space16),
+          padding: const EdgeInsets.all(HudSpace.s16),
           decoration: BoxDecoration(
             color: selected || _hover
                 ? AuraColors.surfaceInverseL3
                 : AuraColors.surfaceInverseL2,
-            borderRadius: BorderRadius.circular(AuraSpacing.radiusLg),
+            borderRadius: BorderRadius.circular(HudRadius.panel),
             border: Border.all(
               color: selected
                   ? AuraColors.interactiveAccentOn
@@ -1555,14 +1737,14 @@ class _StateCardState extends State<_StateCard> {
             children: [
               if (st.icon != null) ...[
                 Padding(
-                  padding: const EdgeInsets.only(top: AuraSpacing.space2),
+                  padding: const EdgeInsets.only(top: HudSpace.s2),
                   child: Icon(
                     st.icon,
-                    size: AuraSpacing.space14,
+                    size: HudSpace.s14,
                     color: AuraColors.iconInverseSubtle,
                   ),
                 ),
-                const SizedBox(width: AuraSpacing.space8),
+                const SizedBox(width: HudSpace.s8),
               ],
               Expanded(
                 child: Column(
@@ -1574,7 +1756,7 @@ class _StateCardState extends State<_StateCard> {
                       color: AuraColors.textInverse,
                     ),
                     if (st.note != null) ...[
-                      const SizedBox(height: AuraSpacing.space4),
+                      const SizedBox(height: HudSpace.s4),
                       AuraText(
                         st.note!,
                         style: _proseSm,
@@ -1586,13 +1768,13 @@ class _StateCardState extends State<_StateCard> {
               ),
               AnimatedOpacity(
                 opacity: selected ? 1 : 0,
-                duration: AuraMotion.durationSlow,
+                duration: HudDuration.settle,
                 curve: HudMotion.flow,
                 child: Padding(
-                  padding: const EdgeInsets.only(left: AuraSpacing.space8),
+                  padding: const EdgeInsets.only(left: HudSpace.s8),
                   child: Icon(
                     AuraIcons.check,
-                    size: AuraSpacing.space14,
+                    size: HudSpace.s14,
                     color: AuraColors.interactiveAccentOn,
                   ),
                 ),
@@ -1641,11 +1823,11 @@ class _EntryCardState extends State<_EntryCard> {
   Widget build(BuildContext context) {
     var open = widget.open;
     return Container(
-      margin: const EdgeInsets.only(bottom: AuraSpacing.space12),
-      padding: const EdgeInsets.all(AuraSpacing.space8),
+      margin: const EdgeInsets.only(bottom: HudSpace.s12),
+      padding: const EdgeInsets.all(HudSpace.s8),
       decoration: BoxDecoration(
         color: AuraColors.surfaceInverseL2,
-        borderRadius: BorderRadius.circular(AuraSpacing.radiusLg),
+        borderRadius: BorderRadius.circular(HudRadius.panel),
         border: Border.all(
           color: AuraColors.borderInverseFaint,
           width: AuraSpacing.borderWidthThin,
@@ -1661,12 +1843,12 @@ class _EntryCardState extends State<_EntryCard> {
             child: GestureDetector(
               onTap: widget.onTap,
               child: AnimatedContainer(
-                duration: AuraMotion.durationSlow,
+                duration: HudDuration.settle,
                 curve: HudMotion.flow,
-                padding: const EdgeInsets.all(AuraSpacing.space8),
+                padding: const EdgeInsets.all(HudSpace.s8),
                 decoration: BoxDecoration(
                   color: hudRowFill(hover: _hover && !open),
-                  borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+                  borderRadius: BorderRadius.circular(HudRadius.item),
                 ),
                 child: Row(
                   children: [
@@ -1686,14 +1868,14 @@ class _EntryCardState extends State<_EntryCard> {
                       style: AuraTextStyles.labelSmLight,
                       color: AuraColors.textInverseSubtle,
                     ),
-                    const SizedBox(width: AuraSpacing.space8),
+                    const SizedBox(width: HudSpace.s8),
                     AnimatedRotation(
                       turns: open ? 0.5 : 0,
-                      duration: AuraMotion.durationSlow,
+                      duration: HudDuration.settle,
                       curve: HudMotion.flow,
                       child: Icon(
                         AuraIcons.expandDown,
-                        size: AuraSpacing.space12,
+                        size: HudSpace.s12,
                         color: AuraColors.iconInverseSubtle,
                       ),
                     ),
@@ -1703,12 +1885,12 @@ class _EntryCardState extends State<_EntryCard> {
             ),
           ),
           AnimatedSize(
-            duration: AuraMotion.durationExpand,
+            duration: HudDuration.expand,
             curve: HudMotion.flow,
             alignment: Alignment.topCenter,
             child: open
                 ? Padding(
-                    padding: const EdgeInsets.only(top: AuraSpacing.space4),
+                    padding: const EdgeInsets.only(top: HudSpace.s4),
                     child: widget.child,
                   )
                 : const SizedBox(width: double.infinity),

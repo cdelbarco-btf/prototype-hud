@@ -23,7 +23,37 @@ class HudContent {
     this.states = const [],
     this.notFinal = const [],
     this.userFlows = const [],
+    this.actions = const [],
+    this.wireframes = const [],
+    this.story,
+    this.flowsTitle = 'User flows',
+    this.steps = false,
   });
+
+  /// Whether views with two states or more get the steps sidebar, when no
+  /// user flow is picked (a picked one decides with its own). Off by default:
+  /// the rail's Navigator unfolds the states, as before. A view with a
+  /// [HudView.guide] always gets it. See [hasSteps].
+  final bool steps;
+
+  /// A line or two that set the scene, muted under the question on
+  /// Summary's landing (a newline breaks them). With it, the question leads
+  /// the page as its hero.
+  final String? story;
+
+  /// The landing's title over the user flows, such as "The channels".
+  final String flowsTitle;
+
+  /// The wireframes: views and states to look at one by one, outside the
+  /// journey, such as every case of a feature. The Wireframes category
+  /// lists them, one collapsible card per [HudJourneyStep.entry], under a
+  /// caption per [HudJourneyStep.chapter]. Empty shows the empty state. A
+  /// user flow can list its own ([HudUserFlow.wireframes]).
+  final List<HudJourneyStep> wireframes;
+
+  /// Events the reviewer can fire from the rail on any view (see
+  /// [HudAction]). A view's own come first ([HudView.actions]).
+  final List<HudAction> actions;
 
   /// What this round is testing.
   final String question;
@@ -81,6 +111,11 @@ class HudContent {
     List<HudState>? states,
     List<HudOpenItem>? notFinal,
     List<HudUserFlow>? userFlows,
+    List<HudAction>? actions,
+    List<HudJourneyStep>? wireframes,
+    String? story,
+    String? flowsTitle,
+    bool? steps,
   }) => HudContent(
     question: question ?? this.question,
     round: round ?? this.round,
@@ -92,7 +127,27 @@ class HudContent {
     states: states ?? this.states,
     notFinal: notFinal ?? this.notFinal,
     userFlows: userFlows ?? this.userFlows,
+    actions: actions ?? this.actions,
+    wireframes: wireframes ?? this.wireframes,
+    story: story ?? this.story,
+    flowsTitle: flowsTitle ?? this.flowsTitle,
+    steps: steps ?? this.steps,
   );
+
+  /// The events the rail offers on [view]: its own, then the content's.
+  List<HudAction> actionsOn(String view) => [
+    ...?this.view(view).actions,
+    ...actions,
+  ];
+
+  /// Whether the rail offers Wireframes: the content or a user flow lists
+  /// some.
+  bool get hasWireframes =>
+      wireframes.isNotEmpty || userFlows.any((f) => f.wireframes.isNotEmpty);
+
+  /// Whether any view, or the content, has events: the rail shows Events.
+  bool get hasActions =>
+      actions.isNotEmpty || allViews.any((v) => v.actions?.isNotEmpty ?? false);
 
   /// The open items that belong to no screen: Summary lists them.
   List<HudOpenItem> get generalOpenItems =>
@@ -122,6 +177,11 @@ class HudContent {
   /// The journey for [flow], or the content's own for all views.
   List<HudJourneyStep> journeyOf(HudUserFlow? flow) => flow?.journey ?? journey;
 
+  /// The wireframes for [flow]: its own when it lists any, else the
+  /// content's.
+  List<HudJourneyStep> wireframesOf(HudUserFlow? flow) =>
+      flow != null && flow.wireframes.isNotEmpty ? flow.wireframes : wireframes;
+
   /// Every view, flat.
   List<HudView> get allViews => [for (final g in views) ...g.views];
 
@@ -134,6 +194,23 @@ class HudContent {
 
   /// The states [view] can be put in.
   List<HudState> statesOf(String view) => this.view(view).states ?? states;
+
+  /// Whether [view] gets the steps sidebar, on the edge opposite the rail.
+  /// Opt-in: a view with a [HudView.guide], or one with two states or more
+  /// when [flow] (the user flow picked) or, without it, the content sets
+  /// `steps: true`. Never on a page view (a gallery fills the stage)
+  /// unless it brings its own guide.
+  bool hasSteps(String view, {String? flow}) {
+    var v = this.view(view);
+    // A guide is an explicit opt-in, page view or not.
+    if (v.guide != null) return true;
+    if (v.page) return false;
+    return stepsOn(flow) && statesOf(view).length > 1;
+  }
+
+  /// Whether [flow] (or, with no flow picked, the content) opted into the
+  /// steps sidebar. Then the rail keeps its rows bare on every view.
+  bool stepsOn(String? flow) => userFlow(flow)?.steps ?? steps;
 }
 
 /// A kind of view, all living in one flow: "Screens", "Sheets and modals",
@@ -163,7 +240,15 @@ class HudView {
     this.note,
     this.states,
     this.page = false,
+    this.actions,
+    this.guide,
   });
+
+  /// How the steps sidebar on the right walks this view's states: its
+  /// title, controls on top and each step's description. Without one, a
+  /// view with two states or more still gets the sidebar, titled with its
+  /// label and described with each state's note.
+  final HudGuide? guide;
 
   /// Stable id, used in links and by the prototype's screen builder.
   final String id;
@@ -182,6 +267,73 @@ class HudView {
   /// fills it edge to edge, like a landing page (a gallery, a catalog).
   /// The device picker has nothing to change while it is on.
   final bool page;
+
+  /// Events the reviewer fires from the rail while this view is on the
+  /// phone: a push arrives, the member goes offline (see [HudAction]).
+  final List<HudAction>? actions;
+}
+
+/// How the steps sidebar on the right presents a view (see
+/// [HudView.guide]): the journey's [title], [header] controls above the
+/// steps (a platform switch), and the [detail] under the current step.
+@immutable
+class HudGuide {
+  /// Creates the guide.
+  const HudGuide({this.title, this.header, this.detail, this.compact});
+
+  /// The journey's title, such as "Alex's week with the phone locked".
+  /// Defaults to the view's label.
+  final String? title;
+
+  /// Controls above the steps, drawn on the HUD's glass.
+  final WidgetBuilder? header;
+
+  /// The same controls for the folded sidebar: a column one target
+  /// ([HudSize.target], 48) wide, such as an icon button that switches the
+  /// platform. Without it, the folded sidebar keeps only Back and Next.
+  final WidgetBuilder? compact;
+
+  /// The description under the current step, for [state]. Null falls back
+  /// to the state's note. Use [HudStepDetail] to keep the HUD's look.
+  final Widget? Function(BuildContext context, String state)? detail;
+}
+
+/// An event the reviewer fires from the rail's Events category, such as
+/// *Lab results arrive* or *Go offline*. The HUD only delivers it: the
+/// screen on the phone listens to [HudPrototype.fired] and plays it.
+@immutable
+class HudAction {
+  /// Creates the event.
+  const HudAction(
+    this.id,
+    this.label, {
+    this.note,
+    this.group,
+    this.icon,
+    this.view,
+    this.state,
+  });
+
+  /// Stable id: what the screen switches on.
+  final String id;
+
+  /// The button's words, in sentence case: "Lab results arrive".
+  final String label;
+
+  /// One line on what it does, under the buttons of its group.
+  final String? note;
+
+  /// The card it sits in ("Health", "Connection"); events without a group
+  /// go in one card titled *Events*.
+  final String? group;
+
+  /// A leading glyph.
+  final IconData? icon;
+
+  /// When set, the phone moves to this view (and [state]) before the event
+  /// fires, for an event that lives on another screen.
+  final String? view;
+  final String? state;
 }
 
 /// A task the member does, such as Create a goal: the views it uses and
@@ -203,7 +355,13 @@ class HudUserFlow {
     this.journeyTitle = 'Screens in order',
     this.journeyIsProgress = true,
     this.group,
+    this.wireframes = const [],
+    this.steps = false,
   });
+
+  /// Whether its views with two states or more get the steps sidebar (see
+  /// [HudContent.hasSteps]). Off: the rail unfolds their states.
+  final bool steps;
 
   /// Stable id, used in links.
   final String id;
@@ -222,6 +380,8 @@ class HudUserFlow {
     journeyTitle: journeyTitle,
     journeyIsProgress: journeyIsProgress,
     group: group,
+    wireframes: wireframes,
+    steps: steps,
   );
 
   /// How the dropdown names it.
@@ -242,6 +402,10 @@ class HudUserFlow {
 
   /// Whether its journey is a progression (see [HudContent]).
   final bool journeyIsProgress;
+
+  /// Its wireframes, shown in the Wireframes category while it is picked
+  /// (see [HudContent.wireframes]). Its views should list them.
+  final List<HudJourneyStep> wireframes;
 }
 
 /// A step of the journey, pointing at a view and, optionally, a state of
@@ -255,6 +419,8 @@ class HudJourneyStep {
     this.lead,
     this.dividerAfter,
     this.entry,
+    this.chapter,
+    this.tab,
   });
 
   /// The view it opens.
@@ -275,6 +441,28 @@ class HudJourneyStep {
   /// With entry points, the Navigator shows one collapsible card per entry
   /// point instead of one list.
   final String? entry;
+
+  /// The chapter its entry point falls in, such as "Week 1". In
+  /// Wireframes, a caption heads each chapter's cards, in the order they
+  /// first come. The Navigator ignores it.
+  final String? chapter;
+
+  /// The tab it sits under, such as "Overview" or "Gallery". When a
+  /// journey's steps name two tabs or more, the Navigator shows them as
+  /// tabs under the flow picker and lists only the open tab's steps (steps
+  /// without one show under every tab). The open tab follows the phone.
+  final String? tab;
+
+  /// This step with another badge, for numbering inside a tab.
+  HudJourneyStep withLead(String lead) => HudJourneyStep(
+    view,
+    state: state,
+    lead: lead,
+    dividerAfter: dividerAfter,
+    entry: entry,
+    chapter: chapter,
+    tab: tab,
+  );
 }
 
 /// A state a view can be put in.
@@ -308,7 +496,7 @@ class HudState {
 @immutable
 class HudOpenItem {
   /// Creates the item.
-  const HudOpenItem(this.what, this.note, {this.view, this.state});
+  const HudOpenItem(this.what, this.note, {this.view, this.state, this.flow});
 
   /// What it is.
   final String what;
@@ -322,4 +510,9 @@ class HudOpenItem {
 
   /// The state of [view] it sits on, when it is only true there.
   final String? state;
+
+  /// The user flow it belongs to, by id. Summary groups the items by flow,
+  /// in the order of the flows; without it, the flow whose views hold
+  /// [view]; without either, under General, last.
+  final String? flow;
 }

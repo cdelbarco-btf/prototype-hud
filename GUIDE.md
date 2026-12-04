@@ -46,6 +46,7 @@ The rail is not one long scrolling list. It has **an icon bar (48)** that picks 
 |---|---|---|
 | `info` | **Summary** | The round's question (*What we're testing*), an *On the phone now* card with screen, flow, step and state (each row goes to the Navigator), the view's note, and a *Not final* card with the open items that belong to no screen. The icon carries a badge with that count |
 | `missions` | **Navigator** | One tree for where the phone is and what it is made of: steps, then states, then pieces. See *Navigator* below. A prototype can rename it with `HudContent.journeyLabel` (for example *Sessions*) |
+| `bolt` | **Events** | Only when the content has events: buttons that fire something into the screen on the phone. See *Events* below |
 | `settings`, at the bottom | **Layout** | The page's measurement controls, to tune the HUD itself. At the end, *Current spec* with the code to copy |
 
 The Journey, Views and Components icons are approximate: Aura has no route, screens or layers icons.
@@ -73,10 +74,22 @@ One panel that reads top to bottom: flow, step, state, piece.
 - **Flow:** with user flows, a bare dropdown sits right above the steps card, not in a card of its own, since it drives that card. When flows carry a `group` (`HudUserFlow.group`, or `inGroup`), a first dropdown picks the group (for example a session or a module) and the second one the flow inside it. `HudContent.copyWith` lets a prototype build its content on another's. No note under the dropdowns. The flow dropdown lists only the flows; *All views* was dropped on Nov 12, 2026 (Christian), since a prototype is reviewed one flow at a time.
 - **Steps:** the journey, in order, in a card titled with `journeyTitle`. No drop on the steps: the current step is marked by its number in lime, so the drop never makes what it unfolds look chosen. The current step has its number in lime, walked steps a ✓, and *Leaves the app* under the ones outside the app. Views that are not in the journey follow in an *Other views* card (or *Views*, when there is no journey), so every view is still one tap away. Tapping a row takes the phone there.
 - **Entry points:** when the journey's steps name an `entry` (`HudJourneyStep(entry:)`, such as *Home banner* or *Push*), the steps card becomes one collapsible card per entry point (Nov 12, 2026, Christian). Collapsed, it shows the entry's name and how many steps it walks; open, its own steps and then the shared ones (steps with no `entry`). One is open at a time: opening another sends the phone to its first step and closes the last. Walking the shared steps keeps the entry that led there open.
-- **States, in the step:** the current row unfolds in place with its note, its states (grouped by `group`; the chosen one is the only thing raised to layer 3, with the lime ✓) and its open items. A step that names a state does not list states: it already is one. A row with open items shows ⚠ and the count on the right.
+- **States, in the step:** when the view has no steps sidebar (see *Steps sidebar*), the current row unfolds in place with its note, its states (grouped by `group`; the chosen one is the only thing raised to layer 3, with the lime ✓) and its open items. A step that names a state does not list states: it already is one. A row with open items shows ⚠ and the count on the right.
 - **Pieces, in Inspect mode:** a card with an *Inspect* switch. Off (the default), it only offers the switch and the phone behaves like the app. On, the card becomes *Components · <screen>*: the outlines show on the phone, pieces can be clicked there, and the *Structure* tree and *By origin* appear, as in *Inspector and code viewer*. Picking a piece opens the code viewer. Moving the phone to another step or state, or turning Inspect off, closes the viewer; so does leaving the Navigator.
 
 `HudOpenItem` takes an optional `view` (and `state`) to sit on a screen; without it, the item goes to Summary.
+
+### Events
+Added Dec 3, 2026 (Christian), for prototypes that are one live screen rather than a list of steps, such as a chat you just talk to. The reviewer makes things happen around it from the rail: a push arrives, the member goes offline, a new day starts.
+
+- **Optional.** A view lists its events in `HudView(actions: [...])`; events for every view go in `HudContent.actions`. The rail shows Events only when the content or a view of the flow under review has events. On a screen of that flow with none, the panel tells the reviewer to open a live screen from the Navigator.
+- **An event is data:** `HudAction(id, label, {note, group, icon, view, state})`. The rail shows one card per `group` (in the order each group first comes; no group goes in *Events*), its buttons as `HudChip`s, and each `note` under them as `paragraphSmall`.
+- **The HUD only delivers it.** Tapping a button calls `HudPrototype.fire(action)`; the screen on the phone listens to `HudPrototype.fired`, a `ValueListenable<HudFired?>` with the action and a serial (the same event fired twice is heard twice), and plays it. Listening does not rebuild the shell.
+- **An event on another screen** names its `view` (and `state`): the phone moves there first, and the event fires after the frame that mounts the new screen (`addPostFrameCallback`), so the screen that listens is there to hear it. An event on the screen already showing fires at once.
+- **Chips:** on the cards they rise to layer 3 (`HudChip(onCard: true)`) so they read as chips at rest, and each answers taps in a 48 band (`target: true`); rows of chips sit 16 apart.
+- The icon is `bolt`. It sits after the Navigator (*Prototype*) and before Settings.
+
+In the code: `HudAction` in `hud_content.dart`, `HudFired` and `fire` in `hud_prototype.dart`, the category and `_eventsPanel` in `hud_rail.dart`. First used in Health Coach Channels (*Buddy · Live chat*).
 
 ### States rail (retired Nov 12, 2026)
 Replaced by the states unfolding in the Navigator's current row. What follows is the history.
@@ -138,6 +151,50 @@ Added Nov 5, 2026 (Christian), for prototypes that hold several flows of one pro
 **Marking pieces.** For the inspector to see them, each piece of the screen is wrapped by hand in `HudComponent(name:, origin:, child:)`. The screen's file is declared as an asset in `pubspec.yaml` so the viewer can read it. It is extra work when building the prototype, but it leaves the handoff's *Components* inventory ready.
 
 **The rainbow** cycles gold, orchid, blue, green and teal, in a dark tone over the phone and a light one over the rail.
+
+## HUD design system
+The HUD's own tokens live in `lib/src/ds/hud_tokens.dart` (not exported, so a prototype's screens can't reach them). **Only colours come from Aura;** spacing (`HudSpace`), radii (`HudRadius`), sizes (`HudSize`), durations (`HudDuration`) and type (`HudType`) are the HUD's. HUD files use these, not `AuraSpacing` or `AuraMotion`, wherever a `Hud*` token exists; add a token rather than multiply one (`HudSpace.s48`, not `s32 * 1.5`).
+
+**Chrome and glass (Dec 4, 2026, Christian):**
+- `HudColors.chrome` (`surfaceInverse`): the darkest layer. The header, the sidebar, the steps sidebar and Summary's landing all use `HudGlass(tint: HudColors.chrome)`, solid.
+- `HudColors.panel` (`surfaceInverseL2`): the panel beside the sidebar (Summary, Wireframes, Simulator, Events, Settings), lighter than the chrome.
+- Cards on the panel sit on layer 2; what is selected inside them on layer 3. A chip on a card rises to layer 3 (`HudColors.chipOnCard`).
+- Text on the chrome: `text`, `textMuted` (80%), `textInverseSubtle` (60%) only on the chrome or layer 2, where it passes 4.5:1 (6.4:1 and 4.7:1). On layer 3 it is 3.8:1, so badges and labels there use `textMuted`.
+
+**Sizes that matter:**
+- `HudSize.target` (48): the least any pointer target takes in the new chrome (steps rows, Back and Next, the steps handle, Events chips, the landing's button). `HudIconButton(target: HudSize.target)` keeps its 32 circle inside a 48 square.
+- `HudSize.stageMin` (340): the least room the stage keeps for the phone. See *Narrow windows*.
+- No text under 12; readable body in the steps sidebar is 14 (`HudType.body`).
+
+**Sidebar:** the rail is a sidebar of categories (full with names, short with icons, hidden as one button) and the panel of the picked category beside it. The categories: Summary, Wireframes (only when the flow under review has wireframes), the Navigator (renamed per prototype, such as *Simulator*), Events (only when the flow under review has events) and Settings at the foot, with the device picker. The *Rail width* and *Rail padding* sliders were removed (Dec 4, 2026): the sidebar and panel have fixed sizes; `LayoutSpec.railWidth` and `railPad` stay only so saved specs parse.
+
+### Summary landing
+Summary opens as a landing page that takes the stage (the phone steps back), unless the link names a view, state or flow. In order:
+- **Intro:** `UPDATED <date>`, the prototype's name (`HudType.display`), its author and a short bar of the flows' accents.
+- **The question:** with `HudContent.story` (a line or two, `\n` between them), the question leads in `HudType.question` (Instrument Serif italic, 26, lime) with the story muted under it and *Open the prototype*. Instrument Serif is the closest to a script face that ships offline: the app must bundle `InstrumentSerif-Italic.ttf` (the Aura example does), or google_fonts fetches it. Without a story, the question sits under *What we're testing* as before.
+- **The flows**, under `HudContent.flowsTitle` (default *User flows*): one tile per user flow with its number in an accent (lime, success, info, warning, in turn) and its note; a tile opens the prototype on that flow.
+- **Still open:** the `notFinal` items grouped by user flow, in the flows' order and with the same accents; items with no flow go last under *General*. An item's group is `HudOpenItem.flow` (a flow id), else the flow whose views hold its `view`. Each item is a title of a few plain words and one line of description (cut with an ellipsis). Order inside a group is the data's: what blocks a decision or needs real data, then copy to confirm, then prototype-only.
+- **In numbers**, last and quiet.
+
+### Wireframes
+A category for views to look at one by one, outside the journey, such as every case of a feature (Dec 4, 2026). `HudContent.wireframes` or `HudUserFlow.wireframes` list `HudJourneyStep`s; the panel shows one card per `chapter` (`HudJourneyStep(chapter:)`) with a row per `entry` (the row sends the phone to that entry's first step; `lead` is its number). The rail shows the Wireframes icon only when the flow under review has wireframes (`wireframesOf(flow)`); picking a flow without them takes the panel back to the Navigator.
+
+### Tabs
+Journey steps can name a `tab` (`HudJourneyStep(tab: 'Overview')`). With two tabs or more, the Navigator shows them as a segmented choice above the steps and lists only the picked tab's steps, numbered from 1. The phone's step picks its tab.
+
+### Steps sidebar
+A sidebar on the edge opposite the rail (Dec 4, 2026) that walks the states of the view on the phone: the steps, grouped as the states are, the current one with its description, and Back and Next. **Opt-in** (`HudContent.hasSteps`):
+- a view with a `HudView(guide: HudGuide(...))` always gets it;
+- a view with two states or more gets it when the picked user flow sets `HudUserFlow(steps: true)` or, with no flow picked, `HudContent(steps: true)`;
+- never on a page view (`page: true`, such as a gallery), unless that view brings its own guide (a page that draws its own phone, such as a lock screen walk-through).
+
+Without it, the Navigator's current row unfolds the states as before, so other prototypes look as they did.
+
+- **`HudGuide`:** `title` (the journey's name, default the view's label), `header` (controls above the steps, such as a platform choice), `detail` (the description under the current step, by state; use `HudStepDetail` for the HUD's look: `eyebrow`, `title`, `tag`, `meta`, `note`, `hint`) and `compact` (the same controls for the folded sidebar, one 48 column wide, such as an icon button that switches the platform).
+- **`HudStepsMode`:** `expanded` (steps and description), `collapsed` (the title, the current step, Back and Next) and `hidden`, which folds it to a 48 handle that keeps *Show steps*, Back, *n/N*, Next and the guide's `compact`. The mode is kept across views.
+
+### Narrow windows
+The stage keeps at least `HudSize.stageMin` (340) for the phone. When the rail, its panel and the steps sidebar don't fit beside it, the sidebar shows as icons and the steps fold to their handle (the modes picked come back when there is room); if that is still not enough, the rail's panel overlaps the stage's edge rather than push the phone off. *Show steps* on a narrow window makes room on the rail's side: it closes the rail's panel and, if needed, turns the sidebar to icons. Checked at 800, 1024, 1100 and 1300.
 
 ## Motion: liquid
 

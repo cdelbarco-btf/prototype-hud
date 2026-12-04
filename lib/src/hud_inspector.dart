@@ -3,6 +3,7 @@ import 'package:aura_ds/foundation/base/colors.dart' show AuraBaseColors;
 import 'package:flutter/widgets.dart';
 
 import 'hud_motion.dart';
+import 'ds/hud_tokens.dart';
 
 /// The component inspector: shows on the phone how a screen is built.
 ///
@@ -341,20 +342,20 @@ class _HudComponentState extends State<HudComponent> {
           child: IgnorePointer(
             child: AnimatedOpacity(
               opacity: shown ? 1 : 0,
-              duration: AuraMotion.durationSlow,
+              duration: HudDuration.settle,
               curve: HudMotion.flow,
               child: AnimatedContainer(
-                duration: AuraMotion.durationSlow,
+                duration: HudDuration.settle,
                 curve: HudMotion.flow,
                 decoration: BoxDecoration(
                   color: hovered
                       ? AuraColors.stateHoverLight
                       : AuraColors.stateHoverLight.withValues(alpha: 0),
-                  borderRadius: BorderRadius.circular(AuraSpacing.radiusXs),
+                  borderRadius: BorderRadius.circular(HudRadius.xs),
                   border: Border.all(
                     color: color,
                     width: strong
-                        ? AuraSpacing.space2
+                        ? HudSpace.s2
                         : AuraSpacing.borderWidthDefault,
                   ),
                 ),
@@ -368,21 +369,19 @@ class _HudComponentState extends State<HudComponent> {
           child: IgnorePointer(
             child: AnimatedOpacity(
               opacity: labeled ? 1 : 0,
-              duration: AuraMotion.durationNormal,
+              duration: HudDuration.change,
               curve: HudMotion.flow,
               child: AnimatedScale(
                 scale: labeled ? 1 : 0.9,
                 alignment: Alignment.topLeft,
-                duration: AuraMotion.durationSlow,
+                duration: HudDuration.settle,
                 curve: HudMotion.wobble,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: AuraSpacing.space4,
-                  ),
+                  padding: const EdgeInsets.symmetric(horizontal: HudSpace.s4),
                   decoration: BoxDecoration(
                     color: color,
                     borderRadius: const BorderRadius.only(
-                      bottomRight: Radius.circular(AuraSpacing.radiusXs),
+                      bottomRight: Radius.circular(HudRadius.xs),
                     ),
                   ),
                   child: AuraText(

@@ -7,6 +7,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'hud_controls.dart';
 import 'hud_inspector.dart';
 import 'hud_motion.dart';
+import 'ds/hud_tokens.dart';
 
 /// The code viewer: opens beside the rail when a piece is picked in the
 /// Components tree, and shows how that piece is built.
@@ -71,7 +72,7 @@ class _HudCodeViewState extends State<HudCodeView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               AnimatedSwitcher(
-                duration: AuraMotion.durationNormal,
+                duration: HudDuration.change,
                 switchInCurve: HudMotion.flow,
                 switchOutCurve: HudMotion.flow,
                 child: _Header(
@@ -99,7 +100,7 @@ class _HudCodeViewState extends State<HudCodeView> {
                     // A new piece replaces the old code with a quick
                     // cross-fade; its lines then ripple in.
                     : AnimatedSwitcher(
-                        duration: AuraMotion.durationNormal,
+                        duration: HudDuration.change,
                         switchInCurve: HudMotion.flow,
                         switchOutCurve: HudMotion.flow,
                         layoutBuilder: (current, previous) => Stack(
@@ -140,10 +141,10 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.fromLTRB(
-      AuraSpacing.space16,
-      AuraSpacing.space12,
-      AuraSpacing.space8,
-      AuraSpacing.space12,
+      HudSpace.s16,
+      HudSpace.s12,
+      HudSpace.s8,
+      HudSpace.s12,
     ),
     decoration: const BoxDecoration(
       color: AuraBaseColors.neutral900,
@@ -152,14 +153,14 @@ class _Header extends StatelessWidget {
     child: Row(
       children: [
         Container(
-          width: AuraSpacing.space8,
-          height: AuraSpacing.space8,
+          width: HudSpace.s8,
+          height: HudSpace.s8,
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: HudDepthColors.onDark(depth),
           ),
         ),
-        const SizedBox(width: AuraSpacing.space8),
+        const SizedBox(width: HudSpace.s8),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -303,14 +304,14 @@ class _Code extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               SizedBox(
-                width: AuraSpacing.space32,
+                width: HudSpace.s32,
                 child: Text(
                   '${snippet.line + i}',
                   textAlign: TextAlign.right,
                   style: mono.copyWith(color: AuraBaseColors.neutral700),
                 ),
               ),
-              const SizedBox(width: AuraSpacing.space16),
+              const SizedBox(width: HudSpace.s16),
               Text.rich(TextSpan(children: spans), softWrap: false),
             ],
           ),
@@ -319,10 +320,10 @@ class _Code extends StatelessWidget {
     }
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.symmetric(vertical: AuraSpacing.space12),
+      padding: const EdgeInsets.symmetric(vertical: HudSpace.s12),
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.only(right: AuraSpacing.space16),
+        padding: const EdgeInsets.only(right: HudSpace.s16),
         child: SelectionArea(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,

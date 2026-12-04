@@ -1,25 +1,25 @@
 import 'dart:math' as math;
 
-import 'package:aura_ds/aura_ds.dart';
 import 'package:flutter/widgets.dart';
+import 'ds/hud_tokens.dart';
 
 /// The HUD's entrance: content rises a touch while it fades in, and siblings
 /// follow one another in a short cascade, so a panel assembles instead of
 /// popping in whole.
 ///
-/// **Local to the HUD, not part of Aura DS.** Timing and curves are Aura's.
+/// **Local to the HUD, not part of Aura DS.** Timing is `HudDuration`.
 class HudReveal extends StatefulWidget {
   /// Reveals [child] as the [index]th of its siblings.
   const HudReveal({required this.child, this.index = 0, this.step, super.key});
 
   /// The gap between cards: half of Aura's fast duration.
-  static final Duration cardStep = AuraMotion.durationFast ~/ 2;
+  static final Duration cardStep = HudDuration.press ~/ 2;
 
   /// The gap between lines of code: a quick ripple, not a slow typewriter.
-  static final Duration lineStep = AuraMotion.durationFast ~/ 8;
+  static final Duration lineStep = HudDuration.press ~/ 8;
 
   /// Never wait longer than this, however many siblings come first.
-  static const Duration maxDelay = AuraMotion.durationSlow;
+  static const Duration maxDelay = HudDuration.settle;
 
   /// The content.
   final Widget child;
@@ -38,7 +38,7 @@ class _HudRevealState extends State<HudReveal>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: AuraMotion.durationExpand,
+    duration: HudDuration.expand,
   );
   late final Animation<double> _t = CurvedAnimation(
     parent: _c,
@@ -67,7 +67,7 @@ class _HudRevealState extends State<HudReveal>
     builder: (context, child) => Opacity(
       opacity: _t.value,
       child: Transform.translate(
-        offset: Offset(0, AuraSpacing.space8 * (1 - _t.value)),
+        offset: Offset(0, HudSpace.s8 * (1 - _t.value)),
         child: child,
       ),
     ),

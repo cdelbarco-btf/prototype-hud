@@ -2,6 +2,7 @@ import 'package:aura_ds/aura_ds.dart';
 import 'package:flutter/material.dart';
 
 import 'hud_motion.dart';
+import 'ds/hud_tokens.dart';
 
 /// The HUD's own controls, so every part of the chrome moves with the same
 /// fluid motion. Aura's equivalents carry Aura's motion, which belongs to the
@@ -63,7 +64,7 @@ class _HudLiquidDropState extends State<HudLiquidDrop>
 
   late final AnimationController _c = AnimationController(
     vsync: this,
-    duration: AuraMotion.durationXSlow,
+    duration: HudDuration.travel,
     value: 1,
   );
 
@@ -127,20 +128,17 @@ class _HudLiquidDropState extends State<HudLiquidDrop>
                 borderRadius: radius,
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: Container(
-                    width: AuraSpacing.space2,
-                    color: widget.accent,
-                  ),
+                  child: Container(width: HudSpace.s2, color: widget.accent),
                 ),
               ),
       );
       box = AnimatedOpacity(
         opacity: widget.visible ? 1 : 0,
-        duration: AuraMotion.durationSlow,
+        duration: HudDuration.settle,
         curve: HudMotion.flow,
         child: AnimatedScale(
           scale: widget.visible ? 1 : 0.92,
-          duration: AuraMotion.durationXSlow,
+          duration: HudDuration.travel,
           curve: HudMotion.wobble,
           child: box,
         ),
@@ -173,7 +171,7 @@ class HudLiquidColumn extends StatefulWidget {
     required this.children,
     required this.selected,
     this.gap = 0,
-    this.radius = AuraSpacing.radiusSm,
+    this.radius = HudRadius.sm,
     this.accent,
     super.key,
   });
@@ -258,8 +256,13 @@ class HudIconButton extends StatefulWidget {
     required this.icon,
     required this.semanticLabel,
     required this.onPressed,
+    this.target,
     super.key,
   });
+
+  /// The square it takes and answers taps in, around its 32 circle, such
+  /// as [HudSize.target] (48). Null takes only the circle, as before.
+  final double? target;
 
   /// The glyph.
   final IconData icon;
@@ -267,8 +270,8 @@ class HudIconButton extends StatefulWidget {
   /// What it does, for screen readers.
   final String semanticLabel;
 
-  /// What happens on press.
-  final VoidCallback onPressed;
+  /// What happens on press. Null fades it and makes it inert.
+  final VoidCallback? onPressed;
 
   @override
   State<HudIconButton> createState() => _HudIconButtonState();
@@ -279,44 +282,60 @@ class _HudIconButtonState extends State<HudIconButton> {
   bool _down = false;
 
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    label: widget.semanticLabel,
-    excludeSemantics: true,
-    child: MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hover = true),
-      onExit: (_) => setState(() => _hover = false),
-      child: GestureDetector(
-        onTapDown: (_) => setState(() => _down = true),
-        onTapCancel: () => setState(() => _down = false),
-        onTapUp: (_) => setState(() => _down = false),
-        onTap: widget.onPressed,
-        child: AnimatedScale(
-          scale: _down ? 0.88 : 1,
-          duration: AuraMotion.durationSlow,
-          curve: HudMotion.wobble,
-          child: AnimatedContainer(
-            duration: AuraMotion.durationSlow,
-            curve: HudMotion.flow,
-            width: AuraSpacing.space32,
-            height: AuraSpacing.space32,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: _hover
-                  ? AuraColors.surfaceInverseRaised
-                  : AuraColors.surfaceInverseFaint,
-            ),
-            child: Icon(
-              widget.icon,
-              size: AuraSpacing.space16,
-              color: AuraColors.iconInverse,
-            ),
+  Widget build(BuildContext context) {
+    var on = widget.onPressed != null;
+    var circle = AnimatedScale(
+      scale: _down ? 0.88 : 1,
+      duration: HudDuration.settle,
+      curve: HudMotion.wobble,
+      child: AnimatedContainer(
+        duration: HudDuration.settle,
+        curve: HudMotion.flow,
+        width: HudSpace.s32,
+        height: HudSpace.s32,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: _hover && on
+              ? AuraColors.surfaceInverseRaised
+              : AuraColors.surfaceInverseFaint,
+        ),
+        child: Icon(
+          widget.icon,
+          size: HudSpace.s16,
+          color: AuraColors.iconInverse,
+        ),
+      ),
+    );
+    var target = widget.target;
+    return Semantics(
+      button: true,
+      enabled: on,
+      label: widget.semanticLabel,
+      excludeSemantics: true,
+      child: MouseRegion(
+        cursor: on ? SystemMouseCursors.click : MouseCursor.defer,
+        onEnter: (_) => setState(() => _hover = true),
+        onExit: (_) => setState(() => _hover = false),
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: on ? (_) => setState(() => _down = true) : null,
+          onTapCancel: () => setState(() => _down = false),
+          onTapUp: (_) => setState(() => _down = false),
+          onTap: widget.onPressed,
+          child: AnimatedOpacity(
+            opacity: on ? 1 : 0.4,
+            duration: HudDuration.settle,
+            child: target == null
+                ? circle
+                : SizedBox.square(
+                    dimension: target,
+                    child: Center(child: circle),
+                  ),
           ),
         ),
       ),
-    ),
-  );
+    );
+  }
 }
 
 /// An on/off switch with its label. The thumb travels as a liquid drop,
@@ -340,9 +359,9 @@ class HudSwitch extends StatelessWidget {
   /// Called with the new value.
   final ValueChanged<bool> onChanged;
 
-  static const double _w = AuraSpacing.space44;
-  static const double _h = AuraSpacing.space24;
-  static const double _inset = AuraSpacing.space2;
+  static const double _w = HudSize.switchTrack;
+  static const double _h = HudSpace.s24;
+  static const double _inset = HudSpace.s2;
   static const double _thumb = _h - _inset * 2;
 
   @override
@@ -370,14 +389,14 @@ class HudSwitch extends StatelessWidget {
                     ? AuraColors.interactiveAccentOn
                     : AuraColors.surfaceInverseRaised,
               ),
-              duration: AuraMotion.durationXSlow,
+              duration: HudDuration.travel,
               curve: HudMotion.flow,
               builder: (context, track, _) => Container(
                 width: _w,
                 height: _h,
                 decoration: BoxDecoration(
                   color: track,
-                  borderRadius: BorderRadius.circular(AuraSpacing.radiusFull),
+                  borderRadius: BorderRadius.circular(HudRadius.full),
                 ),
                 child: Stack(
                   children: [
@@ -392,7 +411,7 @@ class HudSwitch extends StatelessWidget {
                       color: value
                           ? AuraColors.surfaceInverse
                           : AuraColors.textInverse,
-                      radius: AuraSpacing.radiusFull,
+                      radius: HudRadius.full,
                     ),
                   ],
                 ),
@@ -418,8 +437,8 @@ class HudChoice<T> extends StatelessWidget {
     super.key,
   });
 
-  /// What is being chosen.
-  final String label;
+  /// What is being chosen. Null shows the options alone, as tabs.
+  final String? label;
 
   /// The current option.
   final T value;
@@ -430,8 +449,8 @@ class HudChoice<T> extends StatelessWidget {
   /// Called with the picked option.
   final ValueChanged<T> onChanged;
 
-  static const double _row = AuraSpacing.space32;
-  static const double _pad = AuraSpacing.space4;
+  static const double _row = HudSpace.s32;
+  static const double _pad = HudSpace.s4;
 
   @override
   Widget build(BuildContext context) {
@@ -440,17 +459,19 @@ class HudChoice<T> extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        AuraText(
-          label,
-          style: AuraTextStyles.labelSm,
-          color: AuraColors.textInverseMuted,
-        ),
-        const SizedBox(height: AuraSpacing.space8),
+        if (label != null) ...[
+          AuraText(
+            label!,
+            style: AuraTextStyles.labelSm,
+            color: AuraColors.textInverseMuted,
+          ),
+          const SizedBox(height: HudSpace.s8),
+        ],
         Container(
           padding: const EdgeInsets.all(_pad),
           decoration: BoxDecoration(
             color: AuraColors.surfaceInverseL1,
-            borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+            borderRadius: BorderRadius.circular(HudRadius.item),
           ),
           child: LayoutBuilder(
             builder: (context, box) {
@@ -466,7 +487,7 @@ class HudChoice<T> extends StatelessWidget {
                       axis: across ? Axis.horizontal : Axis.vertical,
                       rect: rect,
                       color: AuraColors.surfaceInverseL3,
-                      radius: AuraSpacing.radiusSm,
+                      radius: HudRadius.sm,
                     ),
                     Flex(
                       direction: across ? Axis.horizontal : Axis.vertical,
@@ -520,7 +541,7 @@ class _ChoiceOption extends StatelessWidget {
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: AuraSpacing.space8),
+          padding: const EdgeInsets.symmetric(horizontal: HudSpace.s8),
           child: Row(
             mainAxisAlignment: centred
                 ? MainAxisAlignment.center
@@ -529,21 +550,21 @@ class _ChoiceOption extends StatelessWidget {
               // A lime dot marks the chosen one; it swells in with a settle.
               AnimatedScale(
                 scale: selected ? 1 : 0,
-                duration: AuraMotion.durationSlow,
+                duration: HudDuration.settle,
                 curve: HudMotion.wobble,
                 child: Container(
-                  width: AuraSpacing.space6,
-                  height: AuraSpacing.space6,
+                  width: HudSpace.s6,
+                  height: HudSpace.s6,
                   decoration: const BoxDecoration(
                     shape: BoxShape.circle,
                     color: AuraColors.interactiveAccentOn,
                   ),
                 ),
               ),
-              const SizedBox(width: AuraSpacing.space8),
+              const SizedBox(width: HudSpace.s8),
               Flexible(
                 child: AnimatedDefaultTextStyle(
-                  duration: AuraMotion.durationSlow,
+                  duration: HudDuration.settle,
                   curve: HudMotion.flow,
                   style:
                       (selected
@@ -604,8 +625,8 @@ class HudSlider extends StatefulWidget {
 class _HudSliderState extends State<HudSlider> {
   bool _held = false;
 
-  static const double _thumb = AuraSpacing.space16;
-  static const double _track = AuraSpacing.space4;
+  static const double _thumb = HudSpace.s16;
+  static const double _track = HudSpace.s4;
 
   void _set(double dx, double width) {
     var t = (dx / width).clamp(0.0, 1.0);
@@ -644,10 +665,10 @@ class _HudSliderState extends State<HudSlider> {
                 onHorizontalDragEnd: (_) => setState(() => _held = false),
                 onHorizontalDragCancel: () => setState(() => _held = false),
                 child: SizedBox(
-                  height: AuraSpacing.space32,
+                  height: HudSpace.s32,
                   child: TweenAnimationBuilder<double>(
                     tween: Tween(end: t),
-                    duration: AuraMotion.durationNormal,
+                    duration: HudDuration.change,
                     curve: HudMotion.flow,
                     builder: (context, p, _) => Stack(
                       alignment: Alignment.centerLeft,
@@ -660,7 +681,7 @@ class _HudSliderState extends State<HudSlider> {
                             decoration: BoxDecoration(
                               color: AuraColors.surfaceInverseRaised,
                               borderRadius: BorderRadius.circular(
-                                AuraSpacing.radiusFull,
+                                HudRadius.full,
                               ),
                             ),
                           ),
@@ -673,7 +694,7 @@ class _HudSliderState extends State<HudSlider> {
                             decoration: BoxDecoration(
                               color: AuraColors.textInverseMuted,
                               borderRadius: BorderRadius.circular(
-                                AuraSpacing.radiusFull,
+                                HudRadius.full,
                               ),
                             ),
                           ),
@@ -682,7 +703,7 @@ class _HudSliderState extends State<HudSlider> {
                           left: width * p,
                           child: AnimatedScale(
                             scale: _held ? 1.3 : 1,
-                            duration: AuraMotion.durationSlow,
+                            duration: HudDuration.settle,
                             curve: HudMotion.wobble,
                             child: Container(
                               width: _thumb,
@@ -751,15 +772,15 @@ class _HudPickerRowState extends State<HudPickerRow> {
       behavior: HitTestBehavior.opaque,
       onTap: widget.onTap,
       child: AnimatedContainer(
-        duration: AuraMotion.durationFast,
+        duration: HudDuration.press,
         curve: HudMotion.flow,
         height: widget.height,
-        padding: const EdgeInsets.symmetric(horizontal: AuraSpacing.space8),
+        padding: const EdgeInsets.symmetric(horizontal: HudSpace.s8),
         decoration: BoxDecoration(
           color: _hover || widget.picked
               ? AuraColors.surfaceInverseL3
               : AuraColors.surfaceInverseL1,
-          borderRadius: BorderRadius.circular(AuraSpacing.radiusSm),
+          borderRadius: BorderRadius.circular(HudRadius.sm),
         ),
         child: Row(
           children: [
@@ -814,7 +835,7 @@ class _HudSelectState<T> extends State<HudSelect<T>>
   final _link = LayerLink();
   late final _motion = AnimationController(
     vsync: this,
-    duration: AuraMotion.durationSlow,
+    duration: HudDuration.settle,
   );
 
   /// The button's width, so the panel matches it.
@@ -864,7 +885,7 @@ class _HudSelectState<T> extends State<HudSelect<T>>
             CompositedTransformFollower(
               link: _link,
               targetAnchor: Alignment.bottomLeft,
-              offset: const Offset(0, AuraSpacing.space4),
+              offset: const Offset(0, HudSpace.s4),
               child: _panel(),
             ),
           ],
@@ -880,11 +901,11 @@ class _HudSelectState<T> extends State<HudSelect<T>>
       behavior: HitTestBehavior.opaque,
       onTap: _open ? _close : _show,
       child: Container(
-        height: AuraSpacing.space40,
-        padding: const EdgeInsets.symmetric(horizontal: AuraSpacing.space8),
+        height: HudSize.control,
+        padding: const EdgeInsets.symmetric(horizontal: HudSpace.s8),
         decoration: BoxDecoration(
           color: AuraColors.surfaceInverseL3,
-          borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+          borderRadius: BorderRadius.circular(HudRadius.item),
         ),
         child: Row(
           children: [
@@ -896,14 +917,14 @@ class _HudSelectState<T> extends State<HudSelect<T>>
                 overflow: TextOverflow.ellipsis,
               ),
             ),
-            const SizedBox(width: AuraSpacing.space8),
+            const SizedBox(width: HudSpace.s8),
             AnimatedRotation(
               turns: _open ? 0.5 : 0,
-              duration: AuraMotion.durationNormal,
+              duration: HudDuration.change,
               curve: HudMotion.flow,
               child: Icon(
                 AuraIcons.expandDown,
-                size: AuraSpacing.space12,
+                size: HudSpace.s12,
                 color: AuraColors.textInverseMuted,
               ),
             ),
@@ -929,10 +950,10 @@ class _HudSelectState<T> extends State<HudSelect<T>>
             type: MaterialType.transparency,
             child: Container(
               width: _width,
-              padding: const EdgeInsets.all(AuraSpacing.space8),
+              padding: const EdgeInsets.all(HudSpace.s8),
               decoration: BoxDecoration(
                 color: AuraColors.surfaceInverseL1,
-                borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+                borderRadius: BorderRadius.circular(HudRadius.item),
                 border: Border.all(color: AuraColors.borderInverseSubtle),
                 boxShadow: AuraShadows.large,
               ),
@@ -946,11 +967,11 @@ class _HudSelectState<T> extends State<HudSelect<T>>
                       text: label,
                       picked: value == widget.value,
                       onTap: () => _pick(value),
-                      height: AuraSpacing.space32,
+                      height: HudSpace.s32,
                       trailing: value == widget.value
                           ? Icon(
                               AuraIcons.check,
-                              size: AuraSpacing.space16,
+                              size: HudSpace.s16,
                               color: AuraColors.textInverse,
                             )
                           : null,

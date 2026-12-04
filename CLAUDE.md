@@ -5,7 +5,7 @@ This package is the HUD for Betterfly's design prototypes. Several designers use
 ## Rules that never break
 
 - **The HUD is not Aura DS.** It is an internal review tool. Its pieces are local; they are not promoted to the DS or requested from Aura.
-- **Aura tokens always**, in the HUD too: color, typography, spacing, radii and durations. Before calling something done, look for raw values (`Color(0x`, loose padding or radius numbers, `Duration(milliseconds:`) in what you touched. The only values outside tokens are the ones in the guide's *DS gaps the HUD uses* table.
+- **Tokens always.** From Aura, only colors; spacing (`HudSpace`), radii (`HudRadius`), sizes (`HudSize`), durations (`HudDuration`) and type (`HudType`) come from the HUD's own tokens in `lib/src/ds/hud_tokens.dart` (see *HUD design system* in GUIDE.md). Before calling something done, look for raw values (`Color(0x`, loose padding or radius numbers, `Duration(milliseconds:`) in what you touched. The only values outside tokens are the ones in the guide's *DS gaps the HUD uses* table.
 - **Motion:** everything in the HUD moves with `HudMotion` (`flow` and `wobble`). **What goes inside the phone does not**: it uses Aura's motion (`AuraMotion`), because it has to look like the real app.
 - **Lime (`interactiveAccentOn`) is only for what is active**: open category, current step, selected row, selected option, switch on, header line.
 - **The HUD is in US English** (`color`, `behavior`, sentence case). This documentation is in English too.

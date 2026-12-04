@@ -11,5 +11,6 @@ export 'src/hud_inspector.dart';
 export 'src/hud_motion.dart';
 export 'src/hud_prototype.dart';
 export 'src/hud_rail.dart';
+export 'src/hud_steps.dart';
 export 'src/layout_spec.dart';
 export 'src/prototype_shell.dart';

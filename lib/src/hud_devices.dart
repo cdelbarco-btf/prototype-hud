@@ -2,6 +2,8 @@ import 'package:aura_ds/aura_ds.dart';
 import 'package:device_frame/device_frame.dart';
 import 'package:flutter/material.dart';
 
+import 'ds/hud_chip.dart';
+import 'ds/hud_tokens.dart';
 import 'hud_controls.dart';
 import 'hud_motion.dart';
 
@@ -96,6 +98,10 @@ class HudDevicePicker extends StatefulWidget {
   const HudDevicePicker({
     required this.value,
     required this.onChanged,
+    this.builder,
+    this.targetAnchor = Alignment.bottomRight,
+    this.followerAnchor = Alignment.topRight,
+    this.offset = const Offset(0, HudSpace.s8),
     super.key,
   });
 
@@ -105,6 +111,18 @@ class HudDevicePicker extends StatefulWidget {
   /// Called with the device picked.
   final ValueChanged<HudDevice> onChanged;
 
+  /// What opens the panel, given whether it is open and how to toggle it.
+  /// Defaults to a chip naming the device.
+  final Widget Function(BuildContext context, bool open, VoidCallback toggle)?
+  builder;
+
+  /// Where the panel hangs from what opens it: the point of the trigger
+  /// ([targetAnchor]) the panel's [followerAnchor] sits on, shifted by
+  /// [offset].
+  final Alignment targetAnchor;
+  final Alignment followerAnchor;
+  final Offset offset;
+
   @override
   State<HudDevicePicker> createState() => _HudDevicePickerState();
 }
@@ -113,17 +131,22 @@ class _HudDevicePickerState extends State<HudDevicePicker>
     with SingleTickerProviderStateMixin {
   final _portal = OverlayPortalController();
   final _link = LayerLink();
-  late final _motion = AnimationController(
-    vsync: this,
-    duration: AuraMotion.durationSlow,
-  );
+  // Made up front, not lazily: a picker unmounted before it was ever
+  // opened would otherwise create its ticker inside dispose().
+  late final AnimationController _motion;
+
+  @override
+  void initState() {
+    super.initState();
+    _motion = AnimationController(vsync: this, duration: HudDuration.slow);
+  }
 
   /// The model whose variants are unfolded: the one on the stage, until
   /// another is opened.
   String? _unfolded;
 
   static const double _panelWidth = 220;
-  static const double _row = AuraSpacing.space32;
+  static const double _row = HudSpace.s32;
 
   @override
   void dispose() {
@@ -178,58 +201,25 @@ class _HudDevicePickerState extends State<HudDevicePicker>
         ),
         CompositedTransformFollower(
           link: _link,
-          targetAnchor: Alignment.bottomRight,
-          followerAnchor: Alignment.topRight,
-          offset: const Offset(0, AuraSpacing.space8),
+          targetAnchor: widget.targetAnchor,
+          followerAnchor: widget.followerAnchor,
+          offset: widget.offset,
           child: _panel(),
         ),
       ],
     ),
-    child: CompositedTransformTarget(link: _link, child: _button()),
+    child: CompositedTransformTarget(
+      link: _link,
+      child: widget.builder?.call(context, _open, _toggle) ?? _button(),
+    ),
   );
 
-  Widget _button() => MouseRegion(
-    cursor: SystemMouseCursors.click,
-    child: GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: _toggle,
-      child: Container(
-        height: AuraSpacing.space28,
-        padding: const EdgeInsets.only(
-          left: AuraSpacing.space12,
-          right: AuraSpacing.space8,
-        ),
-        decoration: BoxDecoration(
-          color: AuraColors.surfaceInverseL1,
-          borderRadius: BorderRadius.circular(AuraSpacing.radiusFull),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(
-              child: AuraText(
-                widget.value.label,
-                style: AuraTextStyles.labelSm,
-                color: AuraColors.textInverse,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            const SizedBox(width: AuraSpacing.space4),
-            // The chevron turns as the panel opens, on the HUD's flow.
-            AnimatedRotation(
-              turns: _open ? 0.5 : 0,
-              duration: AuraMotion.durationNormal,
-              curve: HudMotion.flow,
-              child: Icon(
-                AuraIcons.expandDown,
-                size: AuraSpacing.space12,
-                color: AuraColors.textInverseMuted,
-              ),
-            ),
-          ],
-        ),
-      ),
-    ),
+  Widget _button() => HudChip(
+    label: widget.value.label,
+    chevron: true,
+    open: _open,
+    semanticLabel: 'Device: ${widget.value.label}',
+    onPressed: _toggle,
   );
 
   /// The panel drops from the button: it fades in, slides down a touch and
@@ -245,15 +235,15 @@ class _HudDevicePickerState extends State<HudDevicePicker>
         ).animate(t),
         child: ScaleTransition(
           scale: Tween<double>(begin: 0.97, end: 1).animate(t),
-          alignment: Alignment.topRight,
+          alignment: widget.followerAnchor,
           child: Material(
             type: MaterialType.transparency,
             child: Container(
               width: _panelWidth,
-              padding: const EdgeInsets.all(AuraSpacing.space8),
+              padding: const EdgeInsets.all(HudSpace.s8),
               decoration: BoxDecoration(
                 color: AuraColors.surfaceInverseL1,
-                borderRadius: BorderRadius.circular(AuraSpacing.radiusMd),
+                borderRadius: BorderRadius.circular(HudRadius.item),
                 border: Border.all(color: AuraColors.borderInverseSubtle),
                 boxShadow: AuraShadows.large,
               ),
@@ -266,13 +256,15 @@ class _HudDevicePickerState extends State<HudDevicePicker>
                     // Level one: the platform, as a section label.
                     Padding(
                       padding: const EdgeInsets.fromLTRB(
-                        AuraSpacing.space8,
-                        AuraSpacing.space4,
-                        AuraSpacing.space8,
-                        AuraSpacing.space4,
+                        HudSpace.s8,
+                        HudSpace.s4,
+                        HudSpace.s8,
+                        HudSpace.s4,
                       ),
+                      // Section titles are uppercase elsewhere; a
+                      // platform is a brand name and keeps its casing.
                       child: AuraText(
-                        platform.toUpperCase(),
+                        platform,
                         style: AuraTextStyles.labelSm,
                         color: AuraColors.textInverseMuted,
                       ),
@@ -312,22 +304,22 @@ class _HudDevicePickerState extends State<HudDevicePicker>
         picked: devices.contains(widget.value) && !unfolded,
         trailing: AnimatedRotation(
           turns: unfolded ? 0.25 : 0,
-          duration: AuraMotion.durationNormal,
+          duration: HudDuration.change,
           curve: HudMotion.flow,
           child: Icon(
             AuraIcons.forward,
-            size: AuraSpacing.space12,
+            size: HudSpace.s12,
             color: AuraColors.textInverseMuted,
           ),
         ),
       ),
       AnimatedSize(
-        duration: AuraMotion.durationNormal,
+        duration: HudDuration.change,
         curve: HudMotion.flow,
         alignment: Alignment.topCenter,
         child: unfolded
             ? Padding(
-                padding: const EdgeInsets.only(left: AuraSpacing.space16),
+                padding: const EdgeInsets.only(left: HudSpace.s16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -360,11 +352,7 @@ class _HudDevicePickerState extends State<HudDevicePicker>
     trailing:
         trailing ??
         (picked
-            ? Icon(
-                AuraIcons.check,
-                size: AuraSpacing.space16,
-                color: AuraColors.textInverse,
-              )
+            ? Icon(AuraIcons.check, size: HudSpace.s16, color: HudColors.accent)
             : null),
     height: _row,
   );
