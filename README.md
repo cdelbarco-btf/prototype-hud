@@ -48,7 +48,7 @@ flutter pub upgrade prototype_hud
       ref: v1.1.0
 ```
 
-Tags: `v1.0.0` (Dec 4, 2026) and `v1.1.0` (Dec 9, 2026). Updates don't break the API: new fields are optional, so a prototype keeps compiling after `pub upgrade`.
+Tags: `v1.0.0` (the first package, Oct 20, 2026) and `v1.1.0` (Dec 9, 2026, with everything since, including the Dec 4 redesign). Updates don't break the API: new fields are optional, so a prototype keeps compiling after `pub upgrade`.
 
 ## Use it
 
@@ -211,7 +211,7 @@ Open `http://localhost:8095` and reload the tab once after the first build. `POR
 - **Fix:** the flow picker threw when it was unmounted before ever opening (leaving Settings, for one).
 - The `example/` sandbox now shows every part of the HUD.
 
-### v1.0.0 · Dec 4, 2026
+### Dec 4, 2026 (released in v1.1.0)
 
 - **Floating glass:** the header shows only the logo, the prototype's name, the author and the date. The rail became a sidebar (full, short, hidden) with its panel beside it.
 - **Summary is a landing page** in place of the phone. New in the content: `story`, `flowsTitle`.
