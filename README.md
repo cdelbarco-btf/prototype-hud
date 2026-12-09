@@ -1,8 +1,10 @@
 # prototype_hud
 
-The HUD for Betterfly's design prototypes: everything around the phone on a prototype page (header, rail, code viewer and stage). **It is an internal design review tool, not part of Aura DS.** It is built with Aura tokens.
+The HUD for Betterfly's design prototypes: everything around the phone on a prototype page. Since v1.0 it floats over the stage as glass: the header, the sidebar and its panel, the steps sidebar and the code viewer. **It is an internal design review tool, not part of Aura DS.** It takes only Aura's colors; spacing, type, sizes, motion and components are its own (the HUD design system).
 
 Maintained by Christian Del Barco. What it is and why, in [GUIDE.md](GUIDE.md). The rules for working on it with Claude Code, in [CLAUDE.md](CLAUDE.md).
+
+**Latest: v1.1.0** (Dec 9, 2026): version picker in the sidebar, and fixes. See [What changed](#what-changed).
 
 ## Install it in a prototype
 
@@ -35,7 +37,18 @@ When the HUD changes, each prototype picks it up with:
 flutter pub upgrade prototype_hud
 ```
 
-`pubspec.lock` pins the exact version: your prototype does not change until you run that command. To stay on a version, replace `ref: main` with a tag (`ref: v1.0.0`).
+`pubspec.lock` pins the exact version: your prototype does not change until you run that command. Then restart `flutter run` (or `tool/dev.sh`): a hot reload is not enough for a new package version.
+
+**To stay on a version,** replace `ref: main` with a tag and run `flutter pub get`:
+
+```yaml
+  prototype_hud:
+    git:
+      url: https://github.com/cdelbarco-btf/prototype-hud.git
+      ref: v1.1.0
+```
+
+Tags: `v1.0.0` (Dec 4, 2026) and `v1.1.0` (Dec 9, 2026). Updates don't break the API: new fields are optional, so a prototype keeps compiling after `pub upgrade`.
 
 ## Use it
 
@@ -48,12 +61,13 @@ PrototypeShell(
   lastUpdated: lastUpdate,          // generated, see below
   content: content,                 // HudContent: the prototype as data
   sources: const ['lib/my_prototype.dart'], // for the code viewer
+  versions: const [...],            // optional, see Versions
   screen: (context, p) => myScreen(p.view, p.state),
 )
 ```
 
-1. **Describe the prototype as data** with `HudContent`: the question, the views by flow (`HudViewGroup`, `HudView`), the journey (`HudJourneyStep`), the states (`HudState`, with `group` when there are versions) and what is not final (`HudOpenItem`). The HUD ships no content of its own.
-2. **`screen`** builds the screen for `p.view` and `p.state`. To navigate from the screen: `p.show('view', flow)`.
+1. **Describe the prototype as data** with `HudContent`: the question (and an optional `story` for the landing), the views by flow (`HudViewGroup`, `HudView`), the journey (`HudJourneyStep`), the states (`HudState`) and what is not final (`HudOpenItem`). The HUD ships no content of its own.
+2. **`screen`** builds the screen for `p.view` and `p.state` (and `p.version`, with versions). To navigate from the screen: `p.show('view', flow)`.
 3. **Mark the pieces** of each screen with `HudComponent(name:, origin:, child:)` for the inspector, and declare the screen's file as an asset in `pubspec.yaml` for the code viewer.
 4. **Stamp the date before every build.** Copy `tool/stamp_last_update.py` to your `ds/example/tool/` and run:
 
@@ -61,25 +75,31 @@ PrototypeShell(
    python3 tool/stamp_last_update.py --out lib/<prototype>/last_update.g.dart lib/<prototype> lib/<entry>.dart
    ```
 
-Links: `?flow=<id>&view=<id>&state=<id>&device=se|18-pro|18-pro-max`.
+Links: `?version=<id>&flow=<id>&view=<id>&state=<id>&device=se|18-pro|18-pro-max`. A link without `view`, `state` or `flow` opens on the landing.
 
-## The rail: Summary, Navigator, Layout
+The `example/` folder is a full sandbox with generic demo content: two flows, wireframes, tabs, events, a steps guide and two versions. Read `example/lib/main.dart` as a reference.
 
-Since Nov 12, 2026 the rail has three categories instead of six. Journey, Views and Components became one, the **Navigator**, and Not final moved into Summary and onto the screens it belongs to. The details are in [GUIDE.md](GUIDE.md).
+## The sidebar
 
-| Category | What it shows |
+A floating glass sidebar picks what to look at; the panel of the picked item opens beside it. It has three modes: **full** (icons and names), **short** (icons) and **hidden** (one floating button). Collapse and Hide sit at the top; `[` switches full and short. The details are in [GUIDE.md](GUIDE.md).
+
+| Item | What it shows |
 |---|---|
-| **Summary** | The round's question, what is on the phone now (screen, flow, step, state), the view's note, and the open items that belong to no screen. |
-| **Navigator** | Everything to move around and inspect, top to bottom: the flow pickers, the steps (with each step's states and open items), the views outside the journey, and Inspect mode. |
-| **Layout** | The page's measurements. |
+| **Summary** | The landing page, in place of the phone: the question and story, *Open the prototype*, the user flows, what is still open, and the numbers. |
+| **Wireframes** | Views to look at one by one, by chapter. Only when the flow has `wireframes`. |
+| **Prototype** | Everything to move around and inspect: the flow pickers, tabs, the steps (with each step's states and open items), the views outside the journey, and Inspect mode. Renamed per prototype with `journeyLabel`. |
+| **Events** | Buttons that fire something into the screen (a push, going offline). Only when the flow has events. |
+| **Version** | The prototype's versions, at the foot. Only with two or more. |
+| **Device** | The phone on the stage: SE, 18 Pro, 18 Pro Max. |
+| **Settings** | The page's measurements. |
 
-### Name the Navigator
+### Name the Prototype item
 
-Call it what your steps are, for example *Sessions*:
+Call the *Prototype* item what your steps are, for example *Sessions*:
 
 ```dart
 HudContent(
-  journeyLabel: 'Sessions',          // default 'Navigator'
+  journeyLabel: 'Sessions',          // shows as 'Prototype' when left out
   journeyTitle: 'Steps in order',
   ...
 )
@@ -87,7 +107,7 @@ HudContent(
 
 ### Flows, in groups
 
-A prototype with several tasks lists them as user flows. A dropdown above the steps picks one. Give flows a `group` (a session, a module) and a second dropdown appears: first the group, then the flow inside it.
+A prototype with several tasks lists them as user flows. A dropdown above the steps picks one, and the landing shows one tile per flow. Give flows a `group` (a session, a module) and a second dropdown appears: first the group, then the flow inside it.
 
 ```dart
 userFlows: [
@@ -120,7 +140,7 @@ journey: [
 ],
 ```
 
-The Navigator then shows one collapsible card per entry point. Opening one shows its steps and then the shared ones, sends the phone to its first step and closes the previous card.
+The *Prototype* panel then shows one collapsible card per entry point. Opening one shows its steps and then the shared ones, sends the phone to its first step and closes the previous card.
 
 ### Not final, where it belongs
 
@@ -132,15 +152,49 @@ notFinal: [
 ],
 ```
 
-Items with a `view` show on that step in the Navigator, with a ⚠ and their count. The others go to Summary, and the Summary icon shows how many there are.
+Items with a `view` show on that step in the *Prototype* panel, with a ⚠ and their count. On the landing, *Still open* lists them all, grouped by user flow (`HudOpenItem(flow:)`, or the flow whose views hold the item's `view`); the rest go under *General*.
 
 ### Inspect mode
 
-The pieces and their code stay hidden until **Inspect** is turned on, at the end of the Navigator. While it is off, the phone behaves like the app. With it on, the pieces are outlined on the phone, the tree and *By origin* appear, and clicking a piece (in the tree or on the phone) opens its code. Changing step or state, or turning Inspect off, closes the code viewer.
+The pieces and their code stay hidden until **Inspect** is turned on, at the end of the *Prototype* panel. While it is off, the phone behaves like the app. With it on, the pieces are outlined on the phone, the tree and *By origin* appear, and clicking a piece (in the tree or on the phone) opens its code. Changing step or state, or turning Inspect off, closes the code viewer.
+
+### Versions
+
+Each designer defines the versions of their prototype. With two or more, a picker shows at the sidebar's foot, above the device, with an *Active* badge on the one on the phone:
+
+```dart
+PrototypeShell(
+  versions: [
+    const HudVersion('v2', 'V2 · Dec', note: 'Adds the cancel flow.'),
+    HudVersion('v1', 'V1 · Nov', note: 'First round.', content: contentV1),
+  ],
+  screen: (context, p) => p.version == 'v1' ? oldScreen(p) : newScreen(p),
+  ...
+)
+```
+
+List the newest first: without `?version=` in the link, the HUD opens on the first. A version with its own `content` also swaps the steps, flows and landing.
+
+### Events
+
+For a live screen (a chat you just talk to), a view lists events the reviewer fires from the sidebar:
+
+```dart
+HudView('home', 'Home', actions: [
+  HudAction('push', 'A push arrives', group: 'Notifications'),
+  HudAction('offline', 'Go offline', state: 'offline', group: 'Connection'),
+]),
+```
+
+The screen listens to `p.fired` (a `ValueListenable<HudFired?>`) and plays the event. An event with a `view` or `state` moves the phone there first.
+
+### Steps sidebar
+
+Opt-in: a sidebar on the other edge that walks the states of the view on the phone, with Back and Next. Give a view a `HudView(guide: HudGuide(...))`, or set `steps: true` on a flow (or on the content) for views with two states or more. `HudStepDetail` writes the description under the current step.
 
 ## Hot reload while you work
 
-`tool/dev.sh` runs the prototype on a web server and reloads it every time you save a `.dart` file. It also stamps the header's date. Copy it next to `stamp_last_update.py` in your `ds/example/tool/` and run it from `ds/example`:
+`tool/dev.sh` runs the prototype on a web server and reloads it every time you save a `.dart` file. It also stamps the header's date, and hot-restarts on its own when a change can't hot-reload. Copy it next to `stamp_last_update.py` in your `ds/example/tool/` and run it from `ds/example`:
 
 ```bash
 zsh tool/dev.sh lib/<entry>.dart lib/<prototype>/last_update.g.dart lib/<prototype>
@@ -148,7 +202,24 @@ zsh tool/dev.sh lib/<entry>.dart lib/<prototype>/last_update.g.dart lib/<prototy
 
 Open `http://localhost:8095` and reload the tab once after the first build. `PORT=8096` changes the port. `HUD=/path/to/prototype-hud` also watches a local clone of the HUD, for when you try HUD changes from a prototype (with a `pubspec_overrides.yaml` pointing at it).
 
-## What changed on Nov 12, 2026
+## What changed
+
+### v1.1.0 · Dec 9, 2026
+
+- **Version picker** in the sidebar, above the device: `PrototypeShell(versions:)`, `HudVersion`, `HudPrototype.version`, `?version=`.
+- **Fix:** the sidebar's highlight landed on an empty slot in flows without Wireframes or Events.
+- **Fix:** the flow picker threw when it was unmounted before ever opening (leaving Settings, for one).
+- The `example/` sandbox now shows every part of the HUD.
+
+### v1.0.0 · Dec 4, 2026
+
+- **Floating glass:** the header shows only the logo, the prototype's name, the author and the date. The rail became a sidebar (full, short, hidden) with its panel beside it.
+- **Summary is a landing page** in place of the phone. New in the content: `story`, `flowsTitle`.
+- **Wireframes** (`wireframes`, `HudJourneyStep.chapter`), **tabs** (`HudJourneyStep.tab`), **Events** (`HudAction`) and the **steps sidebar** (`HudGuide`, `HudStepDetail`, `steps`).
+- **Narrow windows:** the phone never drops below 340; the sidebar turns to icons and the steps fold first.
+- **HUD design system:** only colors come from Aura.
+
+### Nov 12, 2026
 
 None of these break the API: prototypes keep compiling, and the new fields are optional.
 
@@ -163,10 +234,13 @@ None of these break the API: prototypes keep compiling, and the new fields are o
 
 ## Try changes to the HUD
 
+From the package's root, with hot reload on save (it watches the HUD's `lib/` and the example):
+
 ```bash
-cd example
-flutter run -d chrome
+APP_DIR=example HUD=.. PORT=8097 zsh tool/dev.sh lib/main.dart lib/last_update.g.dart lib
 ```
+
+Or, without the watcher: `cd example && flutter run -d chrome`.
 
 To try it against your local Aura clone instead of the one from git, create `example/pubspec_overrides.yaml` (not committed):
 
