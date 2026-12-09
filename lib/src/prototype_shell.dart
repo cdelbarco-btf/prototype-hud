@@ -46,6 +46,7 @@ class PrototypeShell extends StatefulWidget {
     this.spec = const LayoutSpec(),
     this.initialView,
     this.initialState,
+    this.versions = const [],
     super.key,
   });
 
@@ -87,12 +88,89 @@ class PrototypeShell extends StatefulWidget {
   /// The state it opens in when the link names none.
   final String? initialState;
 
+  /// The prototype's versions, as its designer defines them, newest first.
+  /// With two or more, a picker shows at the sidebar's foot and the screen
+  /// reads the picked one in [HudPrototype.version]; `?version=<id>` opens
+  /// on one. A version with its own content swaps [content] for it. See
+  /// *Versions* in GUIDE.md.
+  final List<HudVersion> versions;
+
   @override
   State<PrototypeShell> createState() => _PrototypeShellState();
 }
 
 class _PrototypeShellState extends State<PrototypeShell> {
   late LayoutSpec _spec = widget.spec;
+
+  /// The version on the phone: the link's, else the first listed. Null
+  /// when the prototype declares none.
+  late String? _versionId = () {
+    var ids = widget.versions.map((v) => v.id);
+    var linked = Uri.base.queryParameters['version'];
+    return ids.contains(linked) ? linked : ids.firstOrNull;
+  }();
+
+  /// What the HUD shows: the picked version's own content, else the
+  /// shell's.
+  HudContent get _content =>
+      widget.versions.where((v) => v.id == _versionId).firstOrNull?.content ??
+      widget.content;
+
+  /// Puts another version on the phone.
+  void _pickVersion(String id) {
+    if (id == _versionId) return;
+    setState(() => _versionId = id);
+    _settleOnVersion();
+  }
+
+  /// Moves the phone into the version on [_versionId]: it stays on its
+  /// view and state when the version's flow has them; otherwise it goes to
+  /// that flow's first step. A flow the version lacks gives way to its
+  /// first flow, as picking a flow in the rail does.
+  void _settleOnVersion() {
+    var content = _content;
+    var view = _prototype.view;
+    var state = _prototype.state;
+    var flow = content.userFlow(_prototype.userFlow);
+    var lost = _prototype.userFlow != null && flow == null;
+    if (lost) {
+      flow = content.userFlows.firstOrNull;
+      _prototype.userFlow = flow?.id;
+    }
+    var inFlow = flow == null
+        ? content.allViews.any((v) => v.id == view)
+        : flow.views.contains(view);
+    if (lost || !inFlow) {
+      var first = content.journeyOf(flow).firstOrNull;
+      view = first?.view ?? content.allViews.first.id;
+      state = first?.state ?? '';
+    }
+    var states = content.statesOf(view);
+    var keep = states.any((st) => st.id == state);
+    // A piece picked in Inspect may not exist in this version.
+    _inspector.focus = null;
+    _prototype.show(
+      view,
+      content.flowOf(view),
+      state: keep ? state : states.firstOrNull?.id,
+    );
+    _prototype.version = _versionId;
+  }
+
+  @override
+  void didUpdateWidget(PrototypeShell old) {
+    super.didUpdateWidget(old);
+    // The designer changed the versions (a hot reload while building
+    // them): keep the one on the phone if it is still there, else the
+    // first, and move the phone into it.
+    var ids = widget.versions.map((v) => v.id).toList();
+    var next = ids.contains(_versionId) ? _versionId : ids.firstOrNull;
+    if (next != _versionId ||
+        !_content.allViews.any((v) => v.id == _prototype.view)) {
+      _versionId = next;
+      _settleOnVersion();
+    }
+  }
 
   /// The phone on the stage, picked at the sidebar's foot.
   late HudDevice _device = HudDevice.fromLink(widget.device);
@@ -114,7 +192,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
   /// The landing's way in: the phone, at [step] of [userFlow], or at the
   /// first step of the flow under review.
   void _openPrototype({HudJourneyStep? step, String? userFlow}) {
-    var content = widget.content;
+    var content = _content;
     if (userFlow != null) _prototype.userFlow = userFlow;
     step ??= content
         .journeyOf(content.userFlow(_prototype.userFlow))
@@ -158,7 +236,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
   bool get _hasSteps =>
       !_landing &&
       _spec.showRail &&
-      widget.content.hasSteps(_prototype.view, flow: _prototype.userFlow);
+      _content.hasSteps(_prototype.view, flow: _prototype.userFlow);
 
   /// How the stage is shared on a window [width] wide, with [covered] taken
   /// by the rail on its edge: the steps sidebar's mode as drawn, its room,
@@ -243,13 +321,19 @@ class _PrototypeShellState extends State<PrototypeShell> {
   late final HudPrototype _prototype = _opening();
 
   HudPrototype _opening() {
-    var content = widget.content;
+    var content = _content;
     var q = Uri.base.queryParameters;
     var ids = content.allViews.map((v) => v.id);
     // The user flow in the link (`all` for every view), or the first one.
-    // It opens on its first step, unless the link also names a view.
+    // A link to a version that lacks the flow it names opens on that
+    // version's first flow. It opens on the flow's first step, unless the
+    // link also names a view.
+    var named = q['flow'];
     var userFlow = q.containsKey('flow')
-        ? content.userFlow(q['flow'])
+        ? content.userFlow(named) ??
+              (q.containsKey('version') && named != 'all'
+                  ? content.userFlows.firstOrNull
+                  : null)
         : content.userFlows.firstOrNull;
     var first = userFlow?.journey.firstOrNull;
     var view = ids.contains(q['view'])
@@ -272,6 +356,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
       flow: content.flowOf(view),
       state: state,
       userFlow: userFlow?.id,
+      version: _versionId,
     );
   }
 
@@ -331,7 +416,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
               child: child,
             ),
           ),
-          child: widget.content.view(_prototype.view).page
+          child: _content.view(_prototype.view).page
               // A page view: no phone, the screen fills the stage.
               ? KeyedSubtree(
                   key: ValueKey('page-${_prototype.view}-${_prototype.run}'),
@@ -401,7 +486,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
     );
 
     // How much of the stage the floating pieces cover, so the phone
-    // centres in what is left. It travels with them, on the same curve.
+    // centers in what is left. It travels with them, on the same curve.
     // On a narrow window the sidebar shows as icons while the phone needs
     // the room (the mode picked comes back when there is room).
     var mode = _mode;
@@ -499,7 +584,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
                         duration: HudDuration.morph,
                         curve: HudMotion.flow,
                         child: HudLanding(
-                          content: widget.content,
+                          content: _content,
                           title: widget.title,
                           author: widget.author,
                           lastUpdated: widget.lastUpdated,
@@ -541,7 +626,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
                             curve: HudMotion.flow,
                             child: on
                                 ? HudStepsPanel(
-                                    content: widget.content,
+                                    content: _content,
                                     mode: share.steps,
                                     restoreMode: _stepsLast,
                                     onModeChanged: (next) =>
@@ -569,7 +654,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
                         if (mirrored) code,
                         _LayoutRail(
                           spec: _spec,
-                          content: widget.content,
+                          content: _content,
                           open: _railOpen,
                           onOpenChanged: (open) =>
                               setState(() => _railOpen = open),
@@ -582,6 +667,9 @@ class _PrototypeShellState extends State<PrototypeShell> {
                           device: _device,
                           onDevice: _pickDevice,
                           onChanged: _update,
+                          versions: widget.versions,
+                          version: _versionId,
+                          onVersion: _pickVersion,
                         ),
                         if (!mirrored) code,
                       ],
@@ -638,7 +726,7 @@ class _ShellHeader extends StatelessWidget {
               child: Row(
                 children: [
                   if (width >= _logoFrom) ...[
-                    // The wordmark is one flat colour, so it is tinted to
+                    // The wordmark is one flat color, so it is tinted to
                     // the inverse token rather than shipping a second asset.
                     Image.asset(
                       'assets/bf-logo-main.png',
@@ -713,7 +801,14 @@ class _LayoutRail extends StatelessWidget {
     required this.device,
     required this.onDevice,
     required this.onChanged,
+    this.versions = const [],
+    this.version,
+    this.onVersion,
   });
+
+  final List<HudVersion> versions;
+  final String? version;
+  final ValueChanged<String>? onVersion;
 
   final LayoutSpec spec;
   final HudContent content;
@@ -730,6 +825,9 @@ class _LayoutRail extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => HudRail(
+    versions: versions,
+    version: version,
+    onVersion: onVersion,
     content: content,
     landing: landing,
     onLandingChanged: onLandingChanged,

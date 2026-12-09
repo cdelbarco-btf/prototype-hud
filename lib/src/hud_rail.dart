@@ -50,6 +50,9 @@ class HudRail extends StatefulWidget {
     this.onDevice,
     this.mirrored = false,
     this.restoreMode = HudSidebarMode.full,
+    this.versions = const [],
+    this.version,
+    this.onVersion,
     this.landing = false,
     this.onLandingChanged,
     super.key,
@@ -62,6 +65,15 @@ class HudRail extends StatefulWidget {
   /// Called to show the landing (Summary tapped) or leave it (Summary
   /// tapped again, or another category).
   final ValueChanged<bool>? onLandingChanged;
+
+  /// The prototype's versions, for the picker at the sidebar's foot.
+  final List<HudVersion> versions;
+
+  /// The id of the version on the phone.
+  final String? version;
+
+  /// Called with the id of the version picked.
+  final ValueChanged<String>? onVersion;
 
   /// The mode the hidden sidebar's floating button brings back.
   final HudSidebarMode restoreMode;
@@ -270,30 +282,43 @@ class _HudRailState extends State<HudRail> {
   Widget build(BuildContext context) {
     var hidden = widget.mode == HudSidebarMode.hidden;
     var open = widget.open && !hidden;
+    // The categories the sidebar lists for the flow under review: Wireframes
+    // and Events come and go, so an entry's place is its place in this list,
+    // not its place in the enum. Settings sits after them all.
+    var shown = [
+      _Category.summary,
+      if (_offers(_Category.wireframes)) _Category.wireframes,
+      _Category.journey,
+      if (_offers(_Category.events)) _Category.events,
+    ];
+    int? slot(_Category c) {
+      if (c == _Category.layout) return shown.length;
+      var i = shown.indexOf(c);
+      return i < 0 ? null : i;
+    }
+
     var sidebar = HudSidebar(
       mode: widget.mode,
       restoreMode: widget.restoreMode,
       mirrored: widget.mirrored,
       onModeChanged: widget.onModeChanged ?? (_) {},
       selected: widget.landing
-          ? _Category.summary.index
+          ? slot(_Category.summary)
           : open
-          ? _shownCategory.index
+          ? slot(_shownCategory)
           : null,
-      highlight: _shownCategory.index,
+      highlight: slot(_shownCategory) ?? 0,
       top: [
-        for (final c in [
-          _Category.summary,
-          if (_offers(_Category.wireframes)) _Category.wireframes,
-          _Category.journey,
-          if (_offers(_Category.events)) _Category.events,
-        ])
+        for (final c in shown)
           HudSidebarEntry(
             icon: c.icon,
             label: c.labelIn(_content),
             onTap: () => _go(c),
           ),
       ],
+      versions: widget.versions,
+      version: widget.version,
+      onVersion: widget.onVersion,
       device: widget.device,
       onDevice: widget.onDevice ?? (_) {},
       settings: HudSidebarEntry(
@@ -301,7 +326,7 @@ class _HudRailState extends State<HudRail> {
         label: _Category.layout.label,
         onTap: () => _go(_Category.layout),
       ),
-      settingsIndex: _Category.layout.index,
+      settingsIndex: shown.length,
     );
     // The panel opens beside the sidebar: its width grows on the HUD's
     // flow while its glass fades in once there is room, and fades out at

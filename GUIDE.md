@@ -1,72 +1,85 @@
 # Prototype HUD · guide
 
 ## In short
-The HUD is everything around the phone on a prototype page: the header, the rail, the code viewer and the stage. **Every prototype uses the same one**, with the same categories in the same order, so whoever reviews always knows where to look. The code is this package; how to install and update it is in the README.
+The HUD is everything around the phone on a prototype page: the header, the sidebar and its panel, the steps sidebar, the code viewer and the stage. **Every prototype uses the same one**, with the same categories in the same order, so whoever reviews always knows where to look. The code is this package; how to install and update it is in the README.
 
 **The HUD is an internal design tool for reviews, not part of Aura DS** (Christian, Oct 8, 2026). It is built with Aura tokens, but its pieces are local and are not promoted to the DS.
 
 ## Anatomy
 
-**Page views** (`HudView(page: true)`, Nov 24, 2026, Christian): a view that is a page, not a phone screen, such as a gallery or catalog of every card. The stage drops the device and the view fills it edge to edge, like a landing page. Everything else (rail, links, states) works the same.
+Since v1.0 (Dec 4, 2026) everything around the phone floats over the stage as glass: the header across the top, the sidebar and its panel on one side, the steps sidebar on the other. The stage fills the page behind them, and the phone centers in what they leave.
 
 ```
 ┌───────────────────────────────────────────────────────────────────────────┐
-│ ✕ │ Betterfly │ Project    iPhone [SE|18 Pro|…] [Last update Oct 2026] Chris │
-│▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ accent line (brand gradient) ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔│
-├────┬──────────────┬──────────────────┬────────────────────────────────────┤
-│ ⓘ  │ PANEL        │ CODE VIEWER      │                                    │
-│ 🏃 │ (one         │ (only with a     │              STAGE                 │
-│ 📂 │  category    │  piece picked    │         (the phone, 1:1)           │
-│ ⏚  │  at a time)  │  in Components)  │                                    │
-│ 📕 │              │                  │                                    │
-│ ⚠3 │              │                  │                                    │
-│    │              │                  │                                    │
-│ ⚙  │              │                  │                                    │
-└────┴──────────────┴──────────────────┴────────────────────────────────────┘
- 48      272              400
+│  ╭─────────────────────────────────────────────────────────────────────╮  │
+│  │ Betterfly │ Project name               Author   Updated Dec 2026    │  │ header (glass, 56)
+│  ╰▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ accent line (brand gradient) ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔╯  │
+│  ╭────────╮╭──────────╮                                 ╭──────────╮     │
+│  │ «   ⊘  ││ PANEL    │                                 │ STEPS    │     │
+│  │ Summary││ (the     │             STAGE               │ SIDEBAR  │     │
+│  │ Wirefr.││  picked  │         (the phone, 1:1)        │ (opt-in) │     │
+│  │ Protot.││ category)│                                 │          │     │
+│  │ Events ││          │                                 │          │     │
+│  │        ││          │                                 │          │     │
+│  │ Device ││          │                                 │ Back Next│     │
+│  │Settings││          │                                 │          │     │
+│  ╰────────╯╰──────────╯                                 ╰──────────╯     │
+└───────────────────────────────────────────────────────────────────────────┘
+  sidebar     panel                                       steps
+  208 / 56    288                                         288 / 48
 ```
 
+- **Margins:** 12 from the top and between floating pieces; 24 from the sides (`LayoutSpec.headerPadH`).
+- **Glass:** every floating piece is `HudGlass`, radius 20 (`HudRadius.panel`); items inside are 12 (`HudRadius.item`).
+- **Summary** is not a panel: it is a landing page that takes the stage in place of the phone. See *Summary landing*.
+
+**Page views** (`HudView(page: true)`, Nov 24, 2026, Christian): a view that is a page, not a phone screen, such as a gallery or catalog of every card. The stage drops the device and the view fills it edge to edge, like a landing page. Everything else (sidebar, links, states) works the same.
+
 ### Text
-Single-line text uses Aura's *label* styles (100% line height). **Any text that can wrap** (the question, view and state notes, *Not final*, empty states) uses Aura's paragraph rhythm: `paragraphSmall`, or the *label* with `lineHeight140`. At 100% line height a paragraph looks cramped (Oct 13, 2026).
+Single-line text is set at 100% line height; **any text that can wrap** (the question, notes, *Still open*, empty states) uses paragraph rhythm (140%). At 100% a paragraph looks cramped (Oct 13, 2026). No text under 12.
+- **The new chrome** (header, sidebar, steps sidebar, landing) uses the HUD's type: `HudType.control` and `HudType.meta` for a line, `HudType.body` for prose.
+- **The panel's contents** (`hud_rail.dart`: cards, rows, notes) still use Aura's styles: `labelSm` and `labelMd` for a line, `paragraphSmall` or `labelSm` with `lineHeight140` for prose. Moving them to `HudType` is pending; until then, keep a panel's text on Aura's styles so sizes don't drift within one panel.
 
 ### Header
-A low band in `surfaceInverse`:
-- **Left:** the ☰ / ✕ button that folds the rail, in a 48 column, the same width as the icon bar, so they share one vertical axis. Then the Betterfly logo (tinted with `textInverse`), a separator and the project name (`labelLgStrong`).
-- **Right:**
-  - **The device picker:** a button with the current device (*iPhone 18 Pro Max ⌄*) that opens a tiered dropdown with the HUD's liquid motion. **Platform** as a section (today *iPhone*; Android comes in as another section), **model** as a row, and **variant** unfolded in place when a model has more than one screen (the level exists even though no model uses it today). Everything by click; a click outside closes it. Opens on the **18 Pro**; the phone changes with a fade and a slight shrink, on the `flow` curve. In a narrow window the header hides the author first (below 1060) and then the date (below 900); below 600 it also hides the wordmark and its separator, and the project name and the device picker share what is left, both ending in an ellipsis (Nov 12, 2026: at the browser pane's width the row overflowed by 52 px). Added Oct 13, 2026.
-  - `Last update <Month Year>` as a compact on-dark `AuraTag`.
-  - The designer's name (`labelMdStrong`).
-- **Bottom edge:** a 2 px line in `AuraGradients.special`.
-- No avatar.
+Glass (`HudGlass(tint: HudColors.chrome)`), 56 high, floating 12 from the top and 24 from the sides. **Only four things, about the prototype** (Christian, Nov 26, 2026):
+- **Left:** the Betterfly logo (tinted with `text`), a separator and the prototype's name (`HudType.title`).
+- **Right:** the designer's or PM's name (`HudType.author`) and `Updated <Mon Year>` as muted text (`HudType.meta`), never a chip: chips are things you press, information is text.
+- **Bottom edge:** a 2 px line in `AuraGradients.special`, inside the glass.
+- **No controls.** The rail toggle (☰/✕) and the device picker left the header on Nov 26, 2026: the sidebar folds itself, and the device picker sits at the sidebar's foot.
+- **Narrow windows:** the date goes first (below 900), then the logo and its separator (below 600). The name and the author stay; the name ends in an ellipsis.
 
-### Rail: two levels, 320 wide
-The rail is not one long scrolling list. It has **an icon bar (48)** that picks the category and **a panel (272)** that shows only that category.
+### Sidebar and panel
+Replaced the rail (icon bar 48 + panel 272) on Dec 4, 2026. The sidebar picks the category; the panel beside it shows only that category. See also *HUD design system › Sidebar*.
+
+**Modes** (`HudSidebarMode`), one shape that morphs between them on `wobble`:
+- **Full** (208): icons with their names.
+- **Short** (56): icons only; each item names itself in a `HudTooltip`.
+- **Hidden:** the whole column gathers into one 40 floating button at the same corner, which brings back the last mode.
+
+At the top, **Collapse/Expand** and **Hide** side by side (stacked when short); `[` switches full and short, and brings a hidden sidebar back.
 
 | Icon | Category | What it shows |
 |---|---|---|
-| `info` | **Summary** | The round's question (*What we're testing*), an *On the phone now* card with screen, flow, step and state (each row goes to the Navigator), the view's note, and a *Not final* card with the open items that belong to no screen. The icon carries a badge with that count |
-| `missions` | **Navigator** | One tree for where the phone is and what it is made of: steps, then states, then pieces. See *Navigator* below. A prototype can rename it with `HudContent.journeyLabel` (for example *Sessions*) |
-| `bolt` | **Events** | Only when the content has events: buttons that fire something into the screen on the phone. See *Events* below |
-| `settings`, at the bottom | **Layout** | The page's measurement controls, to tune the HUD itself. At the end, *Current spec* with the code to copy |
+| `info` | **Summary** | The landing page, on the stage. No badge |
+| `space_dashboard` | **Wireframes** | Only when the flow under review has wireframes. See *Wireframes* |
+| `touch_app` | **Prototype** (the Navigator) | Flow picker, tabs, steps, states and Inspect. See *Navigator*. Renamed per prototype with `HudContent.journeyLabel` |
+| `bolt` | **Events** | Only when the flow under review has events. See *Events* |
+| `layers`, at the foot | **Version** | Only with two versions or more: the version picker. See *Versions* |
+| `smartphone`, at the foot | **Device** | The device picker, opening beside the sidebar |
+| `tune`, at the foot | **Settings** | The page's layout controls, and *Current spec* with the code to copy |
 
-The Journey, Views and Components icons are approximate: Aura has no route, screens or layers icons.
+The selected item carries one highlight that travels between items as a drop (`HudLiquidDrop`), and its icon turns lime. Tapping the open category again closes the panel. **The highlight sits by the item's place in the visible list,** since Wireframes and Events come and go with the flow (fixed Dec 7, 2026: it used the enum's index and landed on an empty slot in flows without them).
 
-**Nov 12, 2026 (Christian): Journey, Views and Components became one category, the Navigator, and Not final moved into Summary and onto the screens it belongs to.** Before, the three answered the same question (where am I, and what is this made of?) in three panels, and reviewing meant jumping between them and a states rail. The icon bar went from six categories to three.
+**Layers:** the sidebar and the header on `HudColors.chrome`; the panel on `HudColors.panel` (layer 2, lighter); what is selected inside a card on layer 3.
 
-**Solid layers, not transparency:**
-- The rail in `surfaceInverseL1`.
-- Cards in `surfaceInverseL2`.
-- What is selected inside a card in `surfaceInverseL3`.
-- The icon bar in `surfaceInverse`.
-
-**Cards** carry an uppercase `labelSm` title with their data on the right: a count, "1 of 4" or "Round 2".
+**Cards** carry an uppercase eyebrow title with their data on the right: a count, "1 of 4" or "Round 2".
 
 **Spacing, on an 8 grid:**
 - **Panel:** 20 around and 20 below its title.
 - **Cards:** 12 between them, with 8 of inner margin.
 - **Inside a card,** everything starts 16 from the edge: the title, the text and the row labels share the same left edge. In row cards, rows reach 8 from the edge and carry their own 8.
 - **Rows:** 2 between them, so the drop never touches its neighbor.
-- **Concentric radii:** card `radiusLg` (20) minus 8 of margin gives rows and drop `radiusMd` (12).
+- **Concentric radii:** card 20 minus 8 of margin gives rows and drop 12.
 
 ### Navigator
 One panel that reads top to bottom: flow, step, state, piece.
@@ -137,7 +150,7 @@ Added Nov 5, 2026 (Christian), for prototypes that hold several flows of one pro
 - A click always picks the innermost piece.
 - While picking, the screen's buttons don't react, but scrolling still works.
 
-**Code viewer.** Picking a piece opens a 400 dark gray panel to the right of the rail:
+**Code viewer.** Picking a piece opens a 400 dark gray panel beside the sidebar's panel:
 - **Header:** the piece's name, its origin, the file and the line.
 - **Code:** the real one, read from the prototype's file. With line numbers, JetBrains Mono, and selectable.
 - **Colors:**
@@ -153,7 +166,7 @@ Added Nov 5, 2026 (Christian), for prototypes that hold several flows of one pro
 **The rainbow** cycles gold, orchid, blue, green and teal, in a dark tone over the phone and a light one over the rail.
 
 ## HUD design system
-The HUD's own tokens live in `lib/src/ds/hud_tokens.dart` (not exported, so a prototype's screens can't reach them). **Only colours come from Aura;** spacing (`HudSpace`), radii (`HudRadius`), sizes (`HudSize`), durations (`HudDuration`) and type (`HudType`) are the HUD's. HUD files use these, not `AuraSpacing` or `AuraMotion`, wherever a `Hud*` token exists; add a token rather than multiply one (`HudSpace.s48`, not `s32 * 1.5`).
+The HUD's own tokens live in `lib/src/ds/hud_tokens.dart` (not exported, so a prototype's screens can't reach them). **Only colors come from Aura;** spacing (`HudSpace`), radii (`HudRadius`), sizes (`HudSize`), durations (`HudDuration`) and type (`HudType`) are the HUD's. HUD files use these, not `AuraSpacing` or `AuraMotion`, wherever a `Hud*` token exists; add a token rather than multiply one (`HudSpace.s48`, not `s32 * 1.5`).
 
 **Chrome and glass (Dec 4, 2026, Christian):**
 - `HudColors.chrome` (`surfaceInverse`): the darkest layer. The header, the sidebar, the steps sidebar and Summary's landing all use `HudGlass(tint: HudColors.chrome)`, solid.
@@ -182,6 +195,16 @@ A category for views to look at one by one, outside the journey, such as every c
 ### Tabs
 Journey steps can name a `tab` (`HudJourneyStep(tab: 'Overview')`). With two tabs or more, the Navigator shows them as a segmented choice above the steps and lists only the picked tab's steps, numbered from 1. The phone's step picks its tab.
 
+### Versions
+Versions of the prototype that each designer defines, such as *V2 · Dec* and *V1 · Nov* (Dec 9, 2026, Christian). The reviewer picks one at the sidebar's foot, right above the device picker.
+
+- **Optional.** A prototype declares them in `PrototypeShell(versions: [...])`. With fewer than two, there is no picker and the HUD looks as it did.
+- **A version is data:** `HudVersion(id, label, {note, content})`. The `id` goes in links (`?version=v1`); without it in the link, the HUD opens on the first version listed, so list the newest first. The `note` shows under the label in the picker.
+- **What changes:** the screen reads the picked version in `HudPrototype.version` and draws accordingly. A version with its own `content` (a `HudContent`) also swaps the steps, states, flows and landing; without it, the version shares the shell's `content`.
+- **Picking a version** keeps the phone on the same view when the version's flow has it, and on the same state when the view has it (else its first state). A view outside the flow goes to the flow's first step; a flow the version lacks gives way to its first flow, at its first step. A piece picked in Inspect is let go. The phone replays, as with any pick.
+- **Links:** a link to a version whose content lacks the flow it names (`?version=v1&flow=cancel`) opens on that version's first flow. Links without `version` behave as before (`?flow=all` still shows every view).
+- **The picker** is a sidebar item (`layers` icon, the version's label, a chevron) that opens a menu beside the sidebar with the HUD's liquid motion: one row per version, its note under it, and an *Active* badge in lime beside the picked one's label. In the short sidebar it shows as its icon, named in a tooltip.
+
 ### Steps sidebar
 A sidebar on the edge opposite the rail (Dec 4, 2026) that walks the states of the view on the phone: the steps, grouped as the states are, the current one with its description, and Back and Next. **Opt-in** (`HudContent.hasSteps`):
 - a view with a `HudView(guide: HudGuide(...))` always gets it;
@@ -207,10 +230,10 @@ The stage keeps at least `HudSize.stageMin` (340) for the phone. When the rail, 
 | `flow` | Starts with momentum, brakes long and settles without bounce | Sizes, fades, colors, folding the rail and the viewer, entrances |
 | `wobble` | Arrives, overshoots a little and comes back, like a liquid settling | What travels or appears: the drop, labels, an option's dot, a button's bounce |
 
-Durations are always `AuraMotion` tokens.
+Durations are always `HudDuration` tokens.
 
 **The drop** (`HudLiquidDrop`) marks the selection across the HUD:
-- In the icon bar, Journey, Views, the Components tree, the Layout options and the switches' knob.
+- In the sidebar, the Navigator's steps, the Components tree, the Settings options and the switches' knob.
 - When it moves, the leading edge goes first and stretches, and the trailing edge follows.
 - While long it thins, and on arrival it gathers with a slight sway.
 - If interrupted, it continues from the shape it has.
@@ -252,13 +275,13 @@ No HUD piece is an Aura component with its own animation. All are local, with Au
 ## Rules
 
 - **The HUD is in US English**, because engineering and product read it.
-- **Aura tokens always:** color, typography, spacing, radii and durations.
+- **Tokens always:** from Aura only colors; spacing, radii, sizes, durations and type are the HUD's (`HudSpace`, `HudRadius`, `HudSize`, `HudDuration`, `HudType`). See *HUD design system*.
 - **Deep links are mandatory:** every view and every state has its URL, for example `?view=page&state=offline&entry=semaglutide`. They are for:
   - review links;
   - the handoff;
   - automated captures (headless Chrome can't click).
 - **The URL without a hash opens the prototype.** With a story hash, it opens the storybook.
-- **The rail drives the feature, not the layout.** Measurements come from `LayoutSpec`, and their controls live in the Layout category.
+- **The sidebar drives the feature, not the layout.** Measurements come from `LayoutSpec`, and their controls live in Settings.
 - **The header date computes itself**, as month and year (*Oct 2026*), from when the prototype's code changed. **It is never today's date:** a prototype nobody touched in three months has to look three months old.
   - `tool/stamp_last_update.py` writes it to `lib/last_update.g.dart`.
   - In a git repo it uses the last commit that touched the prototype's folder, or the files' dates if there are uncommitted changes. Outside git, the newest file.
@@ -290,8 +313,8 @@ Values that are not Aura semantic tokens because Aura doesn't have them. Noted h
 
 | File | What it is |
 |---|---|
-| `lib/src/prototype_shell.dart` | The assembly: header, rail, viewer and stage, and the Layout controls |
-| `lib/src/hud_rail.dart` | The rail: the icon bar, Summary, the Navigator (flow pickers, entry point cards, steps, Inspect) and Layout |
+| `lib/src/prototype_shell.dart` | The assembly: header, sidebar, panel, steps sidebar, viewer, landing and stage, and the Settings controls |
+| `lib/src/hud_rail.dart` | The sidebar's categories and their panels: Wireframes, the Navigator (flow pickers, tabs, entry point cards, steps, Inspect), Events and Settings |
 | `lib/src/hud_controls.dart` | The local controls and the drop |
 | `lib/src/hud_motion.dart` | The liquid curves and the cascading entrances |
 | `lib/src/hud_inspector.dart` | The inspector: marks, tree, outlines and picking on the phone |
@@ -300,7 +323,7 @@ Values that are not Aura semantic tokens because Aura doesn't have them. Noted h
 | `lib/src/hud_prototype.dart` | What the phone shows (view, flow, state) and the phone swap between flows |
 | `lib/src/layout_spec.dart` | The layout as data: every measurement in one object |
 | `lib/src/device_stage.dart` | The phone and the 1:1 scale |
-| `lib/src/hud_devices.dart` | The devices and the header's picker. SE 375 × 667, 18 Pro 402 × 874, 18 Pro Max 440 × 956. Android comes in with `platform: 'Android'`. `HudDeviceScope.of(context)` tells the screen which device is on the stage |
+| `lib/src/hud_devices.dart` | The devices and their picker, at the sidebar's foot. SE 375 × 667, 18 Pro 402 × 874, 18 Pro Max 440 × 956. Android comes in with `platform: 'Android'`. `HudDeviceScope.of(context)` tells the screen which device is on the stage |
 | `tool/stamp_last_update.py` | Computes the header's date from the code |
 | `tool/dev.sh` | Runs a prototype on a web server with hot reload on save, stamping the date each time (see the README) |
 | `example/` | The HUD with a generic screen, to try changes to the HUD itself |

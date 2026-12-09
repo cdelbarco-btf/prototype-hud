@@ -4,7 +4,7 @@ description: >-
   (header, rail, code viewer and stage). A design review tool, not part of
   Aura DS. Built with Aura tokens.
 publish_to: none
-version: 1.0.0
+version: 1.1.0
 
 environment:
   sdk: ^3.10.3

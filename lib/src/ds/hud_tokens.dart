@@ -155,6 +155,9 @@ abstract final class HudSize {
   /// The category panel beside the sidebar.
   static const double panel = 288;
 
+  /// A menu that opens beside the sidebar, such as the version picker.
+  static const double menu = 240;
+
   /// A fact on the landing (a number and what it counts).
   static const double fact = 140;
 }
@@ -265,6 +268,9 @@ abstract final class HudType {
 
   /// Text that only informs: the header's date, a section title.
   static final TextStyle meta = _inter(12, FontWeight.w500);
+
+  /// A short note under a label that can wrap, such as a version's note.
+  static final TextStyle note = _inter(12, FontWeight.w400, height: 1.4);
 
   /// A count on an icon.
   static final TextStyle badge = _inter(12, FontWeight.w700);

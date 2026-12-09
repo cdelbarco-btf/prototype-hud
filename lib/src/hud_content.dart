@@ -516,3 +516,24 @@ class HudOpenItem {
   /// [view]; without either, under General, last.
   final String? flow;
 }
+
+/// A version of the prototype, defined by its designer, such as
+/// *V2 · Dec*. The reviewer picks one at the sidebar's foot; the screen
+/// reads it in [HudPrototype.version]. See *Versions* in GUIDE.md.
+class HudVersion {
+  /// Creates the version.
+  const HudVersion(this.id, this.label, {this.note, this.content});
+
+  /// Stable id, used in links: `?version=v1`.
+  final String id;
+
+  /// How the picker names it: "V2 · Dec".
+  final String label;
+
+  /// One line under the label in the picker: what changed.
+  final String? note;
+
+  /// This version's own content (steps, states, flows, landing), when it
+  /// differs from the shell's. Null shares the shell's content.
+  final HudContent? content;
+}

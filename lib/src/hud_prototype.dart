@@ -21,10 +21,25 @@ class HudPrototype extends ChangeNotifier {
     required HudFlow flow,
     String state = '',
     String? userFlow,
+    String? version,
   }) : _view = view,
        _flow = flow,
        _state = state,
-       _userFlow = userFlow;
+       _userFlow = userFlow,
+       _version = version;
+
+  String? _version;
+
+  /// The id of the version on the phone (see [HudVersion]), or null when
+  /// the prototype declares none.
+  String? get version => _version;
+
+  set version(String? id) {
+    if (id == _version) return;
+    _version = id;
+    _run++;
+    notifyListeners();
+  }
 
   String? _userFlow;
 

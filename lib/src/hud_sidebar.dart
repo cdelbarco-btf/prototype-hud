@@ -7,8 +7,10 @@ import 'ds/hud_nav_item.dart';
 import 'ds/hud_tokens.dart';
 import 'ds/hud_tooltip.dart';
 import 'hud_controls.dart' show HudLiquidDrop;
+import 'hud_content.dart' show HudVersion;
 import 'hud_devices.dart';
 import 'hud_motion.dart';
+import 'hud_versions.dart';
 
 /// How much of the sidebar shows.
 enum HudSidebarMode {
@@ -68,8 +70,21 @@ class HudSidebar extends StatelessWidget {
     this.highlight = 0,
     this.restoreMode = HudSidebarMode.full,
     this.mirrored = false,
+    this.versions = const [],
+    this.version,
+    this.onVersion,
     super.key,
   });
+
+  /// The prototype's versions, as its designer defines them. The picker
+  /// shows only with two or more.
+  final List<HudVersion> versions;
+
+  /// The id of the version on the phone.
+  final String? version;
+
+  /// Called with the id of the version picked.
+  final ValueChanged<String>? onVersion;
 
   /// How much shows.
   final HudSidebarMode mode;
@@ -265,6 +280,47 @@ class HudSidebar extends StatelessWidget {
                         ),
                       ],
                       const Spacer(),
+                      // The version, right above the device: both say how
+                      // the phone is seen, not what it shows.
+                      if (versions.length > 1 && version != null) ...[
+                        HudVersionPicker(
+                          versions: versions,
+                          value: version!,
+                          onChanged: onVersion ?? (_) {},
+                          targetAnchor: mirrored
+                              ? Alignment.bottomLeft
+                              : Alignment.bottomRight,
+                          followerAnchor: mirrored
+                              ? Alignment.bottomRight
+                              : Alignment.bottomLeft,
+                          offset: Offset(
+                            mirrored ? -HudSpace.s20 : HudSpace.s20,
+                            0,
+                          ),
+                          builder: (context, open, toggle) => HudNavItem(
+                            icon: Icons.layers_outlined,
+                            label: versions
+                                .firstWhere(
+                                  (v) => v.id == version,
+                                  orElse: () => versions.first,
+                                )
+                                .label,
+                            expanded: full,
+                            onTap: toggle,
+                            trailing: AnimatedRotation(
+                              turns: open ? 0.5 : 0,
+                              duration: HudDuration.normal,
+                              curve: HudMotion.flow,
+                              child: const Icon(
+                                Icons.chevron_right_rounded,
+                                size: HudSize.iconSm,
+                                color: HudColors.textMuted,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: HudSpace.s4),
+                      ],
                       HudDevicePicker(
                         value: device,
                         onChanged: onDevice,

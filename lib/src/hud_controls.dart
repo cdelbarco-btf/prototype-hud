@@ -833,10 +833,15 @@ class _HudSelectState<T> extends State<HudSelect<T>>
     with SingleTickerProviderStateMixin {
   final _portal = OverlayPortalController();
   final _link = LayerLink();
-  late final _motion = AnimationController(
-    vsync: this,
-    duration: HudDuration.settle,
-  );
+  // Made up front, not lazily: a select unmounted before it was ever
+  // opened would otherwise create its ticker inside dispose().
+  late final AnimationController _motion;
+
+  @override
+  void initState() {
+    super.initState();
+    _motion = AnimationController(vsync: this, duration: HudDuration.settle);
+  }
 
   /// The button's width, so the panel matches it.
   double _width = 0;
