@@ -145,7 +145,8 @@ class HudContent {
   bool get hasWireframes =>
       wireframes.isNotEmpty || userFlows.any((f) => f.wireframes.isNotEmpty);
 
-  /// Whether any view, or the content, has events: the rail shows Events.
+  /// Whether any view, or the content, has events (they show in the
+  /// sidebar opposite the rail, [HudEventsPanel]).
   bool get hasActions =>
       actions.isNotEmpty || allViews.any((v) => v.actions?.isNotEmpty ?? false);
 

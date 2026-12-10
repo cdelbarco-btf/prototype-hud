@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 
 import 'ds/hud_glass.dart';
 import 'ds/hud_tokens.dart';
-import 'ds/hud_chip.dart';
 import 'hud_content.dart';
 import 'hud_devices.dart';
 import 'hud_sidebar.dart';
@@ -116,7 +115,6 @@ enum _Category {
   summary('Summary', Icons.info_outline_rounded),
   wireframes('Wireframes', Icons.space_dashboard_outlined),
   journey('Prototype', Icons.touch_app_outlined),
-  events('Events', Icons.bolt_rounded),
   layout('Settings', Icons.tune_rounded);
 
   const _Category(this.label, this.icon);
@@ -289,7 +287,8 @@ class _HudRailState extends State<HudRail> {
       _Category.summary,
       if (_offers(_Category.wireframes)) _Category.wireframes,
       _Category.journey,
-      if (_offers(_Category.events)) _Category.events,
+      // Events live in the sidebar on the other edge (HudEventsPanel), so
+      // the rail never gains or loses an entry with the screen.
     ];
     int? slot(_Category c) {
       if (c == _Category.layout) return shown.length;
@@ -420,7 +419,6 @@ class _HudRailState extends State<HudRail> {
           _Category.summary => _summary(),
           _Category.wireframes => _wireframesPanel(),
           _Category.journey => _navigatorPanel(),
-          _Category.events => _eventsPanel(),
           _Category.layout => [_Card(child: widget.layoutControls)],
         },
       ].indexed)
@@ -429,16 +427,10 @@ class _HudRailState extends State<HudRail> {
   );
 
   /// Whether the rail offers [c] for the flow under review: Wireframes
-  /// when it has wireframes, Events when one of its views (or the
-  /// content) has events. The others always.
+  /// when it has wireframes. The others always. (Events live in the
+  /// sidebar on the other edge, see [HudEventsPanel].)
   bool _offers(_Category c) => switch (c) {
     _Category.wireframes => _wireframes.isNotEmpty,
-    _Category.events =>
-      _content.actions.isNotEmpty ||
-          _content
-              .viewsIn(_userFlow)
-              .expand((g) => g.views)
-              .any((v) => v.actions?.isNotEmpty ?? false),
     _ => true,
   };
 
@@ -447,79 +439,11 @@ class _HudRailState extends State<HudRail> {
   _Category get _shownCategory =>
       _offers(_category) ? _category : _Category.journey;
 
-  /// Events: the buttons that fire something into the screen on the phone
-  /// (a push arrives, the member goes offline), a card per group, in the
-  /// order each group first comes. The view's own first, then the
-  /// content's.
-  List<Widget> _eventsPanel() {
-    var actions = _content.actionsOn(_view);
-    if (actions.isEmpty) {
-      return [
-        _empty(
-          'Nothing to fire on this screen. Events play on the live '
-          'screens of this flow: open one from the Navigator.',
-        ),
-      ];
-    }
-    var groups = <String, List<HudAction>>{};
-    for (final a in actions) {
-      (groups[a.group ?? 'Events'] ??= []).add(a);
-    }
-    return [
-      for (final MapEntry(key: title, value: list) in groups.entries)
-        _Card(
-          title: title,
-          meta: '${list.length}',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: HudSpace.s8,
-                // Each chip carries its own 48 band, so rows sit 16 apart.
-                runSpacing: 0,
-                children: [
-                  for (final a in list)
-                    HudChip(
-                      label: a.label,
-                      icon: a.icon,
-                      semanticLabel: a.label,
-                      onCard: true,
-                      target: true,
-                      onPressed: () => _fire(a),
-                    ),
-                ],
-              ),
-              for (final a in list)
-                if (a.note != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: HudSpace.s8),
-                    child: AuraText(
-                      '${a.label}: ${a.note}',
-                      style: _prose,
-                      color: AuraColors.textInverseMuted,
-                    ),
-                  ),
-            ],
-          ),
-        ),
-    ];
-  }
-
-  /// Fires [a]; an event that lives on another screen moves the phone
-  /// there first.
-  void _fire(HudAction a) {
-    if (a.view != null &&
-        (a.view != _view || (a.state != null && a.state != _prototype.state))) {
-      _show(a.view!, state: a.state);
-      // The screen that listens is not on the phone yet: fire once it has
-      // mounted, after the frame that builds it (as GUIDE promises).
-      WidgetsBinding.instance
-        ..addPostFrameCallback((_) => _prototype.fire(a))
-        ..scheduleFrame();
-      return;
-    }
-    _prototype.fire(a);
-  }
+  /// Whether [views] are all one view, whose states the steps sidebar
+  /// walks.
+  bool _sidebarWalks(List<String> views) =>
+      views.toSet().length == 1 &&
+      _content.hasSteps(views.first, flow: _prototype.userFlow);
 
   /// A card that says a category has nothing to show yet, and why.
   Widget _empty(String text) => _Card(
@@ -685,7 +609,18 @@ class _HudRailState extends State<HudRail> {
             },
           ),
         ),
-      if (counted.isNotEmpty && entries.isEmpty)
+      // One view whose steps the sidebar walks: the sidebar already shows
+      // it, so the panel doesn't list it again.
+      // Kept when other views are listed and the phone is on one of them,
+      // so there is a way back.
+      if (counted.isNotEmpty &&
+          entries.isEmpty &&
+          !(counted.length == 1 &&
+              (others.isEmpty || _view == counted.first.$2.view) &&
+              _content.hasSteps(
+                counted.first.$2.view,
+                flow: _prototype.userFlow,
+              )))
         _Card(
           title: _journeyTitle,
           flush: true,
@@ -708,11 +643,18 @@ class _HudRailState extends State<HudRail> {
             var first = steps.firstWhere((st) => st.entry == e);
             _show(first.view, state: first.state);
           },
-          // Its own steps, then the shared ones.
-          child: _stepColumn([
-            for (final (i, st) in counted)
-              if (st.entry == e || st.entry == null) (i, st),
-          ]),
+          // Its own steps, then the shared ones; none when they all sit on
+          // one view whose steps sidebar walks them, so the panel doesn't
+          // repeat it (the sidebar only walks the view on the phone).
+          child: _sidebarWalks([
+                  for (final x in counted)
+                    if (x.$2.entry == e || x.$2.entry == null) x.$2.view,
+                ])
+              ? null
+              : _stepColumn([
+                  for (final (i, st) in counted)
+                    if (st.entry == e || st.entry == null) (i, st),
+                ]),
         ),
       if (others.isNotEmpty)
         _Card(
@@ -741,6 +683,7 @@ class _HudRailState extends State<HudRail> {
         ),
       if (steps.isEmpty && others.isEmpty)
         _empty('This prototype has no views yet.'),
+      // The screen's events live in the sidebar on the other edge.
       ..._componentsCards(),
     ];
   }
@@ -1820,7 +1763,7 @@ class _EntryCard extends StatefulWidget {
     required this.count,
     required this.open,
     required this.onTap,
-    required this.child,
+    this.child,
     this.lead,
   });
 
@@ -1834,8 +1777,9 @@ class _EntryCard extends StatefulWidget {
   final bool open;
   final VoidCallback onTap;
 
-  /// The steps, shown while open.
-  final Widget child;
+  /// The steps, shown while open. Null when the steps sidebar walks them:
+  /// the card is one row, with no count or chevron, so nothing repeats.
+  final Widget? child;
 
   @override
   State<_EntryCard> createState() => _EntryCardState();
@@ -1888,22 +1832,24 @@ class _EntryCardState extends State<_EntryCard> {
                             : AuraColors.textInverseMuted,
                       ),
                     ),
-                    AuraText(
-                      '${widget.count}',
-                      style: AuraTextStyles.labelSmLight,
-                      color: AuraColors.textInverseSubtle,
-                    ),
-                    const SizedBox(width: HudSpace.s8),
-                    AnimatedRotation(
-                      turns: open ? 0.5 : 0,
-                      duration: HudDuration.settle,
-                      curve: HudMotion.flow,
-                      child: Icon(
-                        AuraIcons.expandDown,
-                        size: HudSpace.s12,
-                        color: AuraColors.iconInverseSubtle,
+                    if (widget.child != null) ...[
+                      AuraText(
+                        '${widget.count}',
+                        style: AuraTextStyles.labelSmLight,
+                        color: AuraColors.textInverseSubtle,
                       ),
-                    ),
+                      const SizedBox(width: HudSpace.s8),
+                      AnimatedRotation(
+                        turns: open ? 0.5 : 0,
+                        duration: HudDuration.settle,
+                        curve: HudMotion.flow,
+                        child: Icon(
+                          AuraIcons.expandDown,
+                          size: HudSpace.s12,
+                          color: AuraColors.iconInverseSubtle,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -1913,7 +1859,7 @@ class _EntryCardState extends State<_EntryCard> {
             duration: HudDuration.expand,
             curve: HudMotion.flow,
             alignment: Alignment.topCenter,
-            child: open
+            child: open && widget.child != null
                 ? Padding(
                     padding: const EdgeInsets.only(top: HudSpace.s4),
                     child: widget.child,

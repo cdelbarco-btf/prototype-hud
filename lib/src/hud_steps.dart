@@ -1,11 +1,13 @@
 import 'package:aura_ds/aura_ds.dart';
 import 'package:flutter/material.dart';
 
+import 'ds/hud_chip.dart';
 import 'ds/hud_glass.dart';
 import 'ds/hud_tokens.dart';
 import 'ds/hud_tooltip.dart';
 import 'hud_content.dart';
 import 'hud_controls.dart';
+import 'hud_inspector.dart';
 import 'hud_motion.dart';
 import 'hud_prototype.dart';
 
@@ -238,6 +240,14 @@ class HudStepsPanel extends StatelessWidget {
           onTap: () => go(i),
         ),
       );
+    }
+    // A view with steps and events: its events under its steps.
+    var events = content.actionsOn(p.view);
+    if (events.isNotEmpty) {
+      rows
+        ..add(const SizedBox(height: HudSpace.s8))
+        ..add(const _Caption('Events'))
+        ..addAll(_eventRows(context, content, events));
     }
     return HudGlass(
       tint: HudColors.chrome,
@@ -601,10 +611,17 @@ class _StepButton extends StatelessWidget {
 
 /// What is left of the hidden sidebar: a button that brings it back.
 class _ShowButton extends StatefulWidget {
-  const _ShowButton({required this.mirrored, required this.onTap});
+  const _ShowButton({
+    required this.mirrored,
+    required this.onTap,
+    this.label = 'Show steps',
+    this.icon = Icons.format_list_numbered_rounded,
+  });
 
   final bool mirrored;
   final VoidCallback onTap;
+  final String label;
+  final IconData icon;
 
   @override
   State<_ShowButton> createState() => _ShowButtonState();
@@ -615,11 +632,11 @@ class _ShowButtonState extends State<_ShowButton> {
 
   @override
   Widget build(BuildContext context) => HudTooltip(
-    message: 'Show steps',
+    message: widget.label,
     side: widget.mirrored ? AxisDirection.right : AxisDirection.left,
     child: Semantics(
       button: true,
-      label: 'Show steps',
+      label: widget.label,
       excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
@@ -631,7 +648,7 @@ class _ShowButtonState extends State<_ShowButton> {
           child: SizedBox.square(
             dimension: HudSize.target,
             child: Icon(
-              Icons.format_list_numbered_rounded,
+              widget.icon,
               size: HudSize.icon,
               color: _hover ? HudColors.text : HudColors.iconMuted,
             ),
@@ -640,4 +657,172 @@ class _ShowButtonState extends State<_ShowButton> {
       ),
     ),
   );
+}
+
+/// Fires [a] into the phone. An event that lives on another screen moves
+/// the phone there first (keeping the state when that screen has it, else
+/// its first) and fires once that screen has mounted.
+void hudFireAction(BuildContext context, HudContent content, HudAction a) {
+  var p = HudPrototypeScope.of(context);
+  if (a.view != null &&
+      (a.view != p.view || (a.state != null && a.state != p.state))) {
+    HudInspectorScope.of(context).focus = null;
+    var states = content.statesOf(a.view!);
+    var keep = states.any((st) => st.id == p.state);
+    p.show(
+      a.view!,
+      content.flowOf(a.view!),
+      state: a.state ?? (keep || states.isEmpty ? null : states.first.id),
+    );
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => p.fire(a))
+      ..scheduleFrame();
+    return;
+  }
+  p.fire(a);
+}
+
+/// The events of the view on the phone, as chips under their group
+/// captions (no caption when there is only the default group).
+List<Widget> _eventRows(
+  BuildContext context,
+  HudContent content,
+  List<HudAction> actions,
+) {
+  var groups = <String?, List<HudAction>>{};
+  for (final a in actions) {
+    (groups[a.group] ??= []).add(a);
+  }
+  var single = groups.length == 1 && groups.keys.first == null;
+  return [
+    for (final MapEntry(key: title, value: list) in groups.entries) ...[
+      if (!single) _Caption(title ?? 'Events'),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: HudSpace.s8),
+        child: Wrap(
+          spacing: HudSpace.s8,
+          // Each chip carries its own 48 band, so rows sit 16 apart.
+          runSpacing: 0,
+          children: [
+            for (final a in list)
+              HudChip(
+                label: a.label,
+                icon: a.icon,
+                semanticLabel: a.label,
+                onCard: true,
+                target: true,
+                onPressed: () => hudFireAction(context, content, a),
+              ),
+          ],
+        ),
+      ),
+      const SizedBox(height: HudSpace.s12),
+    ],
+  ];
+}
+
+/// The events sidebar, on the same edge as the steps: for a view with no
+/// steps but with events (a live screen), the moments that fire into the
+/// phone, options only, under their group captions (Dec 10, 2026,
+/// Christian). A view with both shows its events under its steps, in
+/// [HudStepsPanel]. The rail keeps only the views.
+class HudEventsPanel extends StatelessWidget {
+  /// Creates the sidebar for [content], in [mode].
+  const HudEventsPanel({
+    required this.content,
+    required this.mode,
+    required this.onModeChanged,
+    required this.restoreMode,
+    this.mirrored = false,
+    super.key,
+  });
+
+  /// The prototype's content.
+  final HudContent content;
+
+  /// How much of it shows (collapsed and expanded look the same).
+  final HudStepsMode mode;
+
+  /// The mode its button brings back once hidden.
+  final HudStepsMode restoreMode;
+
+  /// Called to show or hide it.
+  final ValueChanged<HudStepsMode> onModeChanged;
+
+  /// Whether it sits on the left (the rail is on the right).
+  final bool mirrored;
+
+  @override
+  Widget build(BuildContext context) {
+    var p = HudPrototypeScope.of(context);
+    var actions = content.actionsOn(p.view);
+    if (mode == HudStepsMode.hidden) {
+      return Align(
+        alignment: mirrored ? Alignment.topLeft : Alignment.topRight,
+        child: HudGlass(
+          tint: HudColors.chrome,
+          radius: HudSize.stepsHandle / 2,
+          child: SizedBox(
+            width: HudSize.stepsHandle,
+            child: _ShowButton(
+              mirrored: mirrored,
+              label: 'Show events',
+              icon: Icons.bolt_rounded,
+              onTap: () => onModeChanged(restoreMode),
+            ),
+          ),
+        ),
+      );
+    }
+    // As tall as its chips, scrolling only when they don't fit.
+    return Align(
+      alignment: Alignment.topCenter,
+      child: HudGlass(
+        tint: HudColors.chrome,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                HudSpace.s20,
+                HudSpace.s8,
+                HudSpace.s4,
+                HudSpace.s4,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: AuraText(
+                      'EVENTS',
+                      style: AuraTextStyles.labelSm,
+                      color: AuraColors.textInverseSubtle,
+                    ),
+                  ),
+                  HudIconButton(
+                    icon: Icons.visibility_off_outlined,
+                    semanticLabel: 'Hide events',
+                    target: HudSize.target,
+                    onPressed: () => onModeChanged(HudStepsMode.hidden),
+                  ),
+                ],
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(
+                  HudSpace.s12,
+                  0,
+                  HudSpace.s12,
+                  HudSpace.s8,
+                ),
+                children: _eventRows(context, content, actions),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

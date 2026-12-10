@@ -238,6 +238,17 @@ class _PrototypeShellState extends State<PrototypeShell> {
       _spec.showRail &&
       _content.hasSteps(_prototype.view, flow: _prototype.userFlow);
 
+  /// Whether the view on the phone has no steps but has events: the same
+  /// sidebar lists them instead.
+  bool get _hasEvents =>
+      !_landing &&
+      _spec.showRail &&
+      !_content.hasSteps(_prototype.view, flow: _prototype.userFlow) &&
+      _content.actionsOn(_prototype.view).isNotEmpty;
+
+  /// Whether the sidebar on the edge opposite the rail shows.
+  bool get _hasSide => _hasSteps || _hasEvents;
+
   /// How the stage is shared on a window [width] wide, with [covered] taken
   /// by the rail on its edge: the steps sidebar's mode as drawn, its room,
   /// and the room the stage gives the rail. The stage keeps at least
@@ -253,7 +264,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
         (m == HudStepsMode.hidden ? HudSize.stepsHandle : HudSize.panel) +
         HudSpace.s12;
     var steps = _steps;
-    if (!_hasSteps) {
+    if (!_hasSide) {
       return (steps: steps, stepsRoom: 0, railRoom: _fit(width, covered, 0));
     }
     if (steps != HudStepsMode.hidden &&
@@ -490,7 +501,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
     // On a narrow window the sidebar shows as icons while the phone needs
     // the room (the mode picked comes back when there is room).
     var mode = _mode;
-    var stepsLeast = _hasSteps
+    var stepsLeast = _hasSide
         ? _spec.headerPadH + HudSize.stepsHandle + HudSpace.s12
         : 0.0;
     if (mode == HudSidebarMode.full &&
@@ -610,7 +621,7 @@ class _PrototypeShellState extends State<PrototypeShell> {
                   ListenableBuilder(
                     listenable: _prototype,
                     builder: (context, _) {
-                      var on = _hasSteps;
+                      var on = _hasSide;
                       var share = _share(width, hidden ? 0 : covered);
                       return Positioned(
                         top: top,
@@ -624,7 +635,16 @@ class _PrototypeShellState extends State<PrototypeShell> {
                             opacity: on ? 1 : 0,
                             duration: HudDuration.normal,
                             curve: HudMotion.flow,
-                            child: on
+                            child: on && _hasEvents
+                                ? HudEventsPanel(
+                                    content: _content,
+                                    mode: share.steps,
+                                    restoreMode: _stepsLast,
+                                    onModeChanged: (next) =>
+                                        _showSteps(next, width),
+                                    mirrored: mirrored,
+                                  )
+                                : on
                                 ? HudStepsPanel(
                                     content: _content,
                                     mode: share.steps,
